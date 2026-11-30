@@ -1438,12 +1438,19 @@ label.chk .nmust{margin:0 2px 0 0}
 .ptc{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-top:10px;background:var(--surface)}
 .ptc-h{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}
 .ptg{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px;margin-top:8px}
-@media (max-width:520px){.ptg{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.ptbox{padding:6px 8px}.ptbox li{font-size:13px}.ptbox li .sks{display:none}.ptm .num{display:none}.ptm .sk{display:none}.ptbox-h .hint{font-size:11.5px;line-height:1.35}}
+@media (max-width:520px){.ptg{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.ptbox{padding:6px 8px}.ptbox li{font-size:13px}.ptbox li .sks{display:none}.ptm .meta{display:none}.ptbox-h .hint{font-size:11.5px;line-height:1.35}}
 .ptbox{border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--surface);min-width:0}.ptbox.over{border-color:var(--seal)}.ptbox.add{display:flex;flex-direction:column;gap:6px;align-items:flex-start;justify-content:center;border-style:dashed}
 .ptbox-h{display:flex;align-items:center;gap:6px;margin-bottom:6px;flex-wrap:wrap}
 .ptbox ul{list-style:none;margin:0;padding:0}.ptbox li{display:flex;justify-content:space-between;gap:6px;padding:3px 0;border-bottom:1px solid color-mix(in srgb,var(--line) 60%,transparent);font-size:14px}.ptbox li:last-child{border-bottom:0}.ptbox li.me{font-weight:700;color:var(--accent)}
 .ptms{display:flex;flex-direction:column;gap:4px}
-.ptm{display:flex;align-items:center;gap:6px;width:100%;text-align:left;border:1px solid var(--line);border-radius:8px;padding:5px 8px;background:var(--surface);cursor:pointer;min-height:34px}.ptm .n{font-weight:600;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ptm{display:flex;flex-direction:column;align-items:stretch;gap:2px;width:100%;text-align:left;border:1px solid var(--line);border-radius:8px;padding:5px 8px;background:var(--surface);cursor:pointer;min-height:34px}.ptm .n{font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ptm .meta{display:flex;align-items:center;gap:4px;flex-wrap:wrap;font-size:12px}.pt-sumline{font-size:12px;margin:-2px 0 6px}
+.ptdrop.dragover{outline:2px dashed var(--accent);outline-offset:2px;background:color-mix(in srgb,var(--accent) 8%,var(--surface))}.ptm.dragging{opacity:.4}.ptm[draggable]{cursor:grab}
+.ptseld{margin-top:10px;border:1px solid var(--line);border-radius:10px;padding:8px 10px}.ptseld summary{cursor:pointer}
+.pt-vbar{margin-top:12px}.ptsum{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.ptlist{display:flex;flex-direction:column;border-top:1px solid var(--line)}
+.ptrow{display:grid;grid-template-columns:minmax(0,1fr) auto auto 96px;align-items:center;gap:8px;padding:6px 2px;border-bottom:1px solid var(--line)}.ptrow .n{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ptrow.bench .n{color:var(--muted)}
+.ptrow select{min-height:36px;padding:4px 6px}
+@media (max-width:480px){.ptrow{grid-template-columns:minmax(0,1fr) auto 88px}.ptrow .sks{display:none}}
 .ptbox.bench{border-style:dashed;background:transparent}.ptx{padding:2px 8px;min-height:28px}
 .ptbar{position:sticky;bottom:8px;z-index:5;display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:10px;padding:8px 10px;border:1px solid var(--accent);border-radius:12px;background:var(--surface);box-shadow:0 6px 20px rgba(0,0,0,.18)}
 .ptm.on{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,var(--surface))}
@@ -1885,7 +1892,7 @@ function paint(el,html){
   if(typeof window.morphdom!=='function'){el.innerHTML=html;return}
   window.morphdom(el,`<main id="${el.id}">${html}</main>`,{onBeforeElUpdated:(f,t)=>{
     if(f===document.activeElement&&(f.tagName==='INPUT'||f.tagName==='TEXTAREA'||f.tagName==='SELECT'))return false;
-    if(f.tagName==='DETAILS'&&f.open&&!t.hasAttribute('open')&&f.id!=='tierBox')t.setAttribute('open','');
+    if(f.tagName==='DETAILS'&&f.open&&!t.hasAttribute('open')&&f.id!=='tierBox'&&!f.hasAttribute('data-ptsel'))t.setAttribute('open','');
     return !f.isEqualNode(t)}});
 }
 function render(){
@@ -2322,6 +2329,9 @@ function ptAuto(ids,size,pin){pin=pin||{};const mOf=id=>S.members.find(m=>m.id==
     pool.sort((x,y)=>G[x].length-G[y].length||G[x].reduce((s,v)=>s+pw(v),0)-G[y].reduce((s,v)=>s+pw(v),0)||x-y);G[pool[0]].push(id)});
   return G}
 const ptSum=ids=>ids.reduce((a,id)=>a+(powOf(S.members.find(m=>m.id===id)||{})||0),0);
+/* 한 사람을 g번 파티로 (g<0이면 대기) · 번호 지정 = 📌 고정 */
+function ptPlace(T,id,g){if(!T.groups)return;ptDrop(T,id,true);if(g<0||!T.groups[g]){T.bench.push(id);delete T.pin[id]}else{T.groups[g].push(id);T.pin[id]=g}}
+function ptSwap(T,a,b){const at=x=>{const gi=T.groups.findIndex(g=>g.includes(x));return gi>=0?[T.groups[gi],gi]:[T.bench,-1]};const [A,ai]=at(a),[B,bi]=at(b),i=A.indexOf(a),j=B.indexOf(b);if(i<0||j<0)return;A[i]=b;B[j]=a;[[a,bi],[b,ai]].forEach(([x,g])=>{if(g>=0)T.pin[x]=g;else delete T.pin[x]})}
 /* 파티 · 대기에서 한 사람 빼기 (keepPin=true면 고정은 유지) */
 function ptDrop(T,id,keepPin){if(T.groups)T.groups.forEach(g=>{const i=g.indexOf(id);if(i>=0)g.splice(i,1)});const i=T.bench.indexOf(id);if(i>=0)T.bench.splice(i,1);if(!keepPin)delete T.pin[id]}
 function ptText(p){const nm=id=>(S.members.find(m=>m.id===id)||{}).name;
@@ -2339,25 +2349,44 @@ function renderParty(){if(!S.ready)return loading;
   const T=ptState(),act=activeMembers(S.members).slice().sort((a,b)=>(powOf(b)||-1)-(powOf(a)||-1)||nameCmp(a.name,b.name));
   const opts=activeContents().map(c=>`<option value="${c.k}"${c.k===T.k?' selected':''}>${esc(c.name)}</option>`).join('');
   const pick=T.pick,mOf=id=>S.members.find(m=>m.id===id)||{name:'?'};
-  const chip=(id,where)=>{const m=mOf(id),pw=powOf(m);return `<button class="ptm${pick===id?' on':''}" data-action="ptPick" data-mid="${esc(id)}" aria-pressed="${pick===id}"><span class="n">${T.pin[id]!=null?'📌 ':''}${esc(m.name)}</span><span class="num hint">${pw?fmtPow(pw):'–'}</span>${skillChips((m.skills||[]).slice(0,2),'xs')}</button>`};
+  const chip=(id,where)=>{const m=mOf(id),pw=powOf(m);return `<button class="ptm${pick===id?' on':''}" draggable="true" data-action="ptPick" data-mid="${esc(id)}" aria-pressed="${pick===id}"><span class="n">${T.pin[id]!=null?'📌 ':''}${esc(m.name)}</span><span class="meta"><span class="num hint">${pw?fmtPow(pw):'–'}</span>${skillChips((m.skills||[]).slice(0,2),'xs')}</span></button>`};
   const G=T.groups;
-  const groups=G?`<div class="ptg">${G.map((g,i)=>{const sum=ptSum(g),n=g.filter(id=>powOf(mOf(id))).length;return `<div class="ptbox${g.length>T.size?' over':''}"><div class="ptbox-h"><b>${i+1}파티</b><span class="hint">${g.length}/${T.size}명 · 합계 ${fmtPow(sum)}${n?` · 평균 ${fmtPow(Math.round(sum/n))}`:''}</span><span class="grow"></span><button class="btn small ptx" data-action="ptDelG" data-g="${i}" title="이 파티 지우기 (사람은 대기로)" aria-label="${i+1}파티 지우기">✕</button></div>
+  const groups=G?`<div class="ptg">${G.map((g,i)=>{const sum=ptSum(g),n=g.filter(id=>powOf(mOf(id))).length;return `<div class="ptbox ptdrop${g.length>T.size?' over':''}" data-drop="${i}"><div class="ptbox-h"><b>${i+1}파티</b><span class="tag${g.length>T.size?' no':''}">${g.length}/${T.size}명</span><span class="grow"></span><button class="btn small ptx" data-action="ptDelG" data-g="${i}" title="이 파티 지우기 (사람은 대기로)" aria-label="${i+1}파티 지우기">✕</button></div><div class="hint pt-sumline">합계 ${fmtPow(sum)}${n?` · 평균 ${fmtPow(Math.round(sum/n))}`:''}</div>
       <div class="ptms">${g.map(id=>chip(id)).join('')||'<span class="hint">비어 있어요</span>'}</div></div>`}).join('')}
-      <div class="ptbox bench"><div class="ptbox-h"><b>대기</b><span class="hint">${T.bench.length}명 · 파티에 안 들어간 참가자</span></div><div class="ptms">${T.bench.map(id=>chip(id)).join('')||'<span class="hint">없어요</span>'}</div>
+      <div class="ptbox bench ptdrop" data-drop="-1"><div class="ptbox-h"><b>대기</b><span class="hint">${T.bench.length}명 · 파티에 안 들어간 참가자</span></div><div class="ptms">${T.bench.map(id=>chip(id)).join('')||'<span class="hint">없어요</span>'}</div>
         <div class="row" style="margin-top:6px"><button class="btn small" data-action="ptAddG">+ 파티 추가</button></div></div></div>
     ${pick?`<div class="ptbar" role="group" aria-label="${esc(mOf(pick).name)} 옮기기"><b>${esc(mOf(pick).name)}</b><span class="hint">→</span>${G.map((g,i)=>`<button class="btn small${g.includes(pick)?' primary':''}" data-action="ptTo" data-g="${i}">${i+1}</button>`).join('')}<button class="btn small" data-action="ptTo" data-g="-1">대기</button>${T.pin[pick]!=null?'<button class="btn small" data-action="ptUnpin">📌 고정 풀기</button>':''}<button class="btn small" data-action="ptOut">참가 빼기</button><button class="btn small" data-action="ptPick" data-mid="${esc(pick)}">닫기</button></div>`:''}
-    <p class="hint">${pick?'번호를 누르면 그 파티로 옮기고 <b>📌 고정</b>돼요 (자동으로 다시 나눠도 그대로). 다른 이름을 누르면 서로 자리를 바꿔요.':'이름을 누르면 파티 번호를 골라 옮길 수 있어요. 📌 = 번호를 지정한 사람 (자동 나누기에서 고정).'}</p>`:'';
+    <p class="hint">${pick?'번호를 누르면 그 파티로 옮기고 <b>📌 고정</b>돼요 (자동으로 다시 나눠도 그대로). 다른 이름을 누르면 서로 자리를 바꿔요.':'이름을 <b>끌어서 다른 파티에 놓거나</b>, 이름을 누르고 번호를 골라 옮겨요. 이름 위에 놓으면 서로 자리가 바뀌어요. 📌 = 번호를 지정한 사람 (자동 나누기에서 고정).'}</p>`:'';
+  const view=S.ptView||(window.innerWidth<=600?'list':'board');
+  const ids=G?[...G.flat(),...T.bench]:[];
+  const gOf=id=>{const i=G?G.findIndex(g=>g.includes(id)):-1;return i};
+  const listV=G?`<div class="ptsum">${G.map((g,i)=>`<span class="tag${g.length>T.size?' no':''}">${i+1}파티 ${g.length}/${T.size}</span>`).join('')}${T.bench.length?`<span class="tag">대기 ${T.bench.length}</span>`:''}</div>
+    <div class="ptlist">${ids.slice().sort((a,b)=>{const x=gOf(a),y=gOf(b);return (x<0?999:x)-(y<0?999:y)||(powOf(mOf(b))||-1)-(powOf(mOf(a))||-1)}).map(id=>{const m=mOf(id),g=gOf(id);return `<div class="ptrow${g<0?' bench':''}"><span class="n">${T.pin[id]!=null?'📌 ':''}${esc(m.name)}</span><span class="num hint">${powOf(m)?fmtPow(powOf(m)):'–'}</span><span class="sks">${skillChips((m.skills||[]).slice(0,2),'xs')}</span>
+      <select data-action="ptSet" data-mid="${esc(id)}" aria-label="${esc(m.name)} 파티">${G.map((x,i)=>`<option value="${i}"${g===i?' selected':''}>${i+1}파티</option>`).join('')}<option value="-1"${g<0?' selected':''}>대기</option></select></div>`}).join('')}</div>
+    <div class="row" style="margin-top:6px"><button class="btn small" data-action="ptAddG">+ 파티 추가</button>${G.map((g,i)=>g.length?'':`<button class="btn small" data-action="ptDelG" data-g="${i}">${i+1}파티 지우기</button>`).join('')}</div>
+    <p class="hint">번호를 바꾸면 바로 그 파티로 옮기고 📌 고정돼요 (자동으로 다시 나눠도 그대로).</p>`:'';
+  const vbar=G?`<div class="subtabs pt-vbar" role="tablist"><button role="tab" data-action="ptView" data-k="board" aria-selected="${view==='board'}">🧩 파티판</button><button role="tab" data-action="ptView" data-k="list" aria-selected="${view==='list'}">📋 명단</button></div>`:'';
+  const selOpen=!G||S.ptSelOpen;
   const editor=`<div class="panel tint-w"><div class="spread"><h2>파티 짜기 ${T.editId?'<span class="tag extra">수정 중</span>':''}</h2><span class="hint">운영진만 보여요</span></div>
     <div class="fg3"><label class="f">날짜<input type="date" id="ptDate" value="${T.date}"></label>
       <label class="f">콘텐츠<select id="ptC">${opts}</select></label>
       <label class="f">파티 인원<input type="number" id="ptSize" min="2" max="20" value="${T.size}"></label></div>
     <label class="f">메모 (선택)<input type="text" id="ptTitle" maxlength="30" placeholder="예: 1차 / 보스 공략조" value="${esc(T.title)}"></label>
-    <div class="spread" style="margin-top:10px"><b>참가자 <span class="num">${T.sel.size}</span>명</b><div class="row"><button class="btn small" data-action="ptSelAll">전체 선택</button><button class="btn small" data-action="ptSelNone">전체 해제</button></div></div>
-    <div class="paygrid pt-sel">${act.map(m=>{const on=T.sel.has(m.id);return `<button class="paybtn${on?' on':''}" data-action="ptSel" data-mid="${esc(m.id)}" aria-pressed="${on}">${esc(m.name)} <small class="hint">${powOf(m)?fmtPow(powOf(m)):''}</small></button>`}).join('')}</div>
+    <details class="ptseld"${selOpen?' open':''} data-ptsel><summary><b>참가자 <span class="num">${T.sel.size}</span>명</b> <span class="hint">${selOpen?'눌러서 접기':'눌러서 고르기'}</span></summary>
+    <div class="row" style="margin:6px 0"><button class="btn small" data-action="ptSelAll">전체 선택</button><button class="btn small" data-action="ptSelNone">전체 해제</button></div>
+    <div class="paygrid pt-sel">${act.map(m=>{const on=T.sel.has(m.id);return `<button class="paybtn${on?' on':''}" data-action="ptSel" data-mid="${esc(m.id)}" aria-pressed="${on}">${esc(m.name)} <small class="hint">${powOf(m)?fmtPow(powOf(m)):''}</small></button>`}).join('')}</div></details>
     <div class="row" style="margin-top:10px"><button class="btn primary" data-action="ptAuto"${T.sel.size?'':' disabled'}>${G?'다시 ':''}자동으로 나누기 (${T.sel.size?Math.max(Math.ceil(T.sel.size/T.size),...Object.entries(T.pin).filter(([id])=>T.sel.has(id)).map(([,g])=>g+1)):0}파티${Object.keys(T.pin).length?` · 📌 ${Object.keys(T.pin).length}명 고정`:''})</button>${G?`<button class="btn" data-action="ptSave">${T.editId?'수정 저장':'저장 · 문파원에게 공개'}</button><button class="btn" data-action="ptCopyCur">카톡 복사</button>`:''}<button class="btn small" data-action="ptReset">처음부터</button></div>
     ${notes(['참가자를 고르고 [자동으로 나누기]를 누르면 <b>전투력이 골고루 섞이게</b> 나눠요 (센 순서대로 1→끝, 끝→1)','전투력 · 도술은 관리 → 전투력 · 도술에 적힌 값을 써요','저장하면 문파원 모두 [파티] 탭에서 볼 수 있어요 · 콘텐츠별 파티 인원은 기억해 둬요'])}
-    ${groups}</div>`;
+    ${vbar}${view==='list'?listV:groups}</div>`;
   return `<div class="col">${editor}${list}</div>`}
+/* 파티판 끌어다 놓기 (PC) · 참가자 접기 기억 */
+document.addEventListener('click',e=>{const sm=e.target.closest&&e.target.closest('[data-ptsel] > summary');if(!sm)return;e.preventDefault();if(!ptState().groups)return;S.ptSelOpen=!S.ptSelOpen;render()},true);
+let ptDragId=null;
+document.addEventListener('dragstart',e=>{const c=e.target.closest&&e.target.closest('.ptm[draggable]');if(!c)return;ptDragId=c.dataset.mid;try{e.dataTransfer.setData('text/plain',ptDragId);e.dataTransfer.effectAllowed='move'}catch(x){}c.classList.add('dragging')});
+document.addEventListener('dragend',e=>{ptDragId=null;document.querySelectorAll('.ptm.dragging,.ptdrop.dragover').forEach(x=>x.classList.remove('dragging','dragover'))});
+document.addEventListener('dragover',e=>{if(!ptDragId)return;const z=e.target.closest&&e.target.closest('.ptdrop');if(!z)return;e.preventDefault();e.dataTransfer.dropEffect='move';document.querySelectorAll('.ptdrop.dragover').forEach(x=>{if(x!==z)x.classList.remove('dragover')});z.classList.add('dragover')});
+document.addEventListener('drop',e=>{if(!ptDragId)return;const z=e.target.closest&&e.target.closest('.ptdrop');if(!z)return;e.preventDefault();const T=ptState(),id=ptDragId;ptDragId=null;
+  const on=e.target.closest('.ptm[data-mid]');if(on&&on.dataset.mid!==id)ptSwap(T,id,on.dataset.mid);else ptPlace(T,id,+z.dataset.drop);T.pick=null;render()});
 function renderCheck(){
   if(!S.ready) return loading;
   const today=gameDay(), d=dow(today);
@@ -4330,12 +4359,12 @@ document.addEventListener('click',e=>{
   if(a==='ptSel'){const T=ptState(),id=b.dataset.mid;if(T.sel.has(id)){T.sel.delete(id);ptDrop(T,id)}else{T.sel.add(id);if(T.groups)T.bench.push(id)}render();return}
   if(a==='ptSelAll'){const T=ptState();activeMembers(S.members).forEach(m=>{if(!T.sel.has(m.id)){T.sel.add(m.id);if(T.groups)T.bench.push(m.id)}});render();return}
   if(a==='ptSelNone'){const T=ptState();T.sel.clear();T.groups=T.groups?T.groups.map(()=>[]):null;T.bench=[];T.pin={};T.pick=null;render();return}
-  if(a==='ptAuto'){const T=ptState();for(const id of Object.keys(T.pin))if(!T.sel.has(id))delete T.pin[id];T.groups=ptAuto([...T.sel],T.size,T.pin);T.bench=[];T.pick=null;render();return}
+  if(a==='ptAuto'){const T=ptState();for(const id of Object.keys(T.pin))if(!T.sel.has(id))delete T.pin[id];T.groups=ptAuto([...T.sel],T.size,T.pin);T.bench=[];T.pick=null;S.ptSelOpen=false;render();return}
   if(a==='ptReset'){S.pt=null;render();return}
   if(a==='ptPick'){const T=ptState(),id=b.dataset.mid;if(!T.groups)return;
-    if(!T.pick||T.pick===id){T.pick=T.pick===id?null:id}else{const at=x=>{const gi=T.groups.findIndex(g=>g.includes(x));return gi>=0?[T.groups[gi],gi]:[T.bench,-1]};const [A,ai]=at(T.pick),[B,bi]=at(id),i=A.indexOf(T.pick),j=B.indexOf(id);A[i]=id;B[j]=T.pick;
-      const p1=T.pick;[[p1,bi],[id,ai]].forEach(([x,g])=>{if(g>=0)T.pin[x]=g;else delete T.pin[x]});T.pick=null}render();return}
-  if(a==='ptTo'){const T=ptState(),id=T.pick;if(!id)return;const g=+b.dataset.g;ptDrop(T,id,true);if(g<0){T.bench.push(id);delete T.pin[id]}else{T.groups[g].push(id);T.pin[id]=g}T.pick=null;render();return}
+    if(!T.pick||T.pick===id){T.pick=T.pick===id?null:id}else{ptSwap(T,T.pick,id);T.pick=null}render();return}
+  if(a==='ptTo'){const T=ptState(),id=T.pick;if(!id)return;ptPlace(T,id,+b.dataset.g);T.pick=null;render();return}
+  if(a==='ptView'){S.ptView=b.dataset.k;ptState().pick=null;render();return}
   if(a==='ptUnpin'){const T=ptState();if(T.pick)delete T.pin[T.pick];render();return}
   if(a==='ptOut'){const T=ptState();if(!T.pick)return;T.sel.delete(T.pick);ptDrop(T,T.pick);T.pick=null;render();return}
   if(a==='ptDelG'){const T=ptState(),g=+b.dataset.g;if(!T.groups||!T.groups[g])return;T.bench.push(...T.groups[g]);T.groups.splice(g,1);
@@ -4641,6 +4670,7 @@ document.addEventListener('change',e=>{
   const t=e.target,a=t.dataset&&t.dataset.action;
   if(t.dataset&&t.dataset.action==='dcLink'){const mid=t.value,dc=t.dataset.dc;if(!mid||!dc)return;
     guard(async()=>{await S.db.doc('dcmap/'+dc).set({mid,by:myName(),at:Date.now()})},'연결했어요 · 다음부터 자동으로 찾아요',{area:'출석',what:'디스코드 계정 연결',detail:dc});return}
+  if(t.dataset&&t.dataset.action==='ptSet'){const T=ptState();ptPlace(T,t.dataset.mid,+t.value);render();return}
   if(t.id==='ptDate'||t.id==='ptC'||t.id==='ptSize'||t.id==='ptTitle'){const T=ptState();if(t.id==='ptDate'&&t.value)T.date=t.value;
     if(t.id==='ptC'){T.k=t.value;T.size=ptSizeOf(T.k)}if(t.id==='ptSize'){const v=Math.round(+t.value);if(v>=2&&v<=20)T.size=v}if(t.id==='ptTitle')T.title=t.value.slice(0,30);render();return}
   if(t.id==='vMode'){const w=document.querySelector('.vmodes');if(w)w.dataset.vm=t.value;return}
