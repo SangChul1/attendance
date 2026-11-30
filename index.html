@@ -1444,6 +1444,8 @@ label.chk .nmust{margin:0 2px 0 0}
 .ptbox ul{list-style:none;margin:0;padding:0}.ptbox li{display:flex;justify-content:space-between;gap:6px;padding:3px 0;border-bottom:1px solid color-mix(in srgb,var(--line) 60%,transparent);font-size:14px}.ptbox li:last-child{border-bottom:0}.ptbox li.me{font-weight:700;color:var(--accent)}
 .ptms{display:flex;flex-direction:column;gap:4px}
 .ptm{display:flex;align-items:center;gap:6px;width:100%;text-align:left;border:1px solid var(--line);border-radius:8px;padding:5px 8px;background:var(--surface);cursor:pointer;min-height:34px}.ptm .n{font-weight:600;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ptbox.bench{border-style:dashed;background:transparent}.ptx{padding:2px 8px;min-height:28px}
+.ptbar{position:sticky;bottom:8px;z-index:5;display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:10px;padding:8px 10px;border:1px solid var(--accent);border-radius:12px;background:var(--surface);box-shadow:0 6px 20px rgba(0,0,0,.18)}
 .ptm.on{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,var(--surface))}
 .sk.xs{font-size:11px;padding:0 5px}
 .pt-sel{max-height:260px;overflow:auto;padding:2px}
@@ -2307,14 +2309,21 @@ function renderDcPanel(members){const L=(S.dcatt||[]).filter(e=>e.g===GKEY&&e.da
           ${bad.length?'<p class="hint" style="margin:4px 0 0;width:100%">못 찾음 = 디스코드 서버 별명이 문파원 이름과 달라요. 연결하면 다음부터 자동으로 찾아요.</p>':''}</div>`:''}</div>`}).join('')}</div>`}
 /* ---------- 파티 짜기 ---------- */
 function ptState(){if(S.pt)return S.pt;const k=(activeContents().find(c=>c.main)||activeContents()[0]||{}).k||'';
-  return S.pt={date:gameDay(),k,size:ptSizeOf(k),title:'',sel:new Set(),groups:null,pick:null,editId:null}}
+  return S.pt={date:gameDay(),k,size:ptSizeOf(k),title:'',sel:new Set(),groups:null,bench:[],pin:{},pick:null,editId:null}}
 const cname=k=>CMAP[k]?.name||k;
 const ptSizeOf=k=>{const c=(S.config.partySizes||{})[k];if(c!=null)return num(c,4,2,20);const p=(S.parties||[]).find(x=>x.k===k&&x.size);return p?num(p.size,4,2,20):4};
-/* 전투력이 골고루 섞이게: 센 순서대로 1→N, N→1 (뱀 모양) */
-function ptAuto(ids,size){const ms=ids.map(id=>S.members.find(m=>m.id===id)).filter(Boolean).sort((a,b)=>(powOf(b)||-1)-(powOf(a)||-1)||nameCmp(a.name,b.name));
-  const P=Math.max(1,Math.ceil(ms.length/size)),G=Array.from({length:P},()=>[]);
-  ms.forEach((m,i)=>{const r=Math.floor(i/P),c=i%P;G[r%2?P-1-c:c].push(m.id)});return G}
+/* 자동 나누기: 📌 고정한 사람은 그 파티에 두고, 나머지는 센 순서대로 '인원이 가장 적은 → 그중 전투력 합이 낮은' 파티에 넣음 */
+function ptAuto(ids,size,pin){pin=pin||{};const mOf=id=>S.members.find(m=>m.id===id),pw=id=>powOf(mOf(id)||{})||0;
+  const pinned=ids.filter(id=>pin[id]!=null),rest=ids.filter(id=>pin[id]==null&&mOf(id));
+  const P=Math.max(1,Math.ceil(ids.length/size),...pinned.map(id=>pin[id]+1)),G=Array.from({length:P},()=>[]);
+  pinned.forEach(id=>G[pin[id]].push(id));
+  rest.sort((a,b)=>(powOf(mOf(b))||-1)-(powOf(mOf(a))||-1)||nameCmp(mOf(a).name,mOf(b).name)).forEach(id=>{
+    const open=G.map((g,i)=>i).filter(i=>G[i].length<size),pool=open.length?open:G.map((g,i)=>i);
+    pool.sort((x,y)=>G[x].length-G[y].length||G[x].reduce((s,v)=>s+pw(v),0)-G[y].reduce((s,v)=>s+pw(v),0)||x-y);G[pool[0]].push(id)});
+  return G}
 const ptSum=ids=>ids.reduce((a,id)=>a+(powOf(S.members.find(m=>m.id===id)||{})||0),0);
+/* 파티 · 대기에서 한 사람 빼기 (keepPin=true면 고정은 유지) */
+function ptDrop(T,id,keepPin){if(T.groups)T.groups.forEach(g=>{const i=g.indexOf(id);if(i>=0)g.splice(i,1)});const i=T.bench.indexOf(id);if(i>=0)T.bench.splice(i,1);if(!keepPin)delete T.pin[id]}
 function ptText(p){const nm=id=>(S.members.find(m=>m.id===id)||{}).name;
   return [`🛡 [${mdd(p.date)} ${cname(p.k)}] 파티${p.title?' · '+p.title:''}`,'',...p.groups.map((g,i)=>`${i+1}파티: ${g.m.map((id,j)=>nm(id)||g.n[j]||'?').join(', ')}`)].join('\n')}
 function ptCard(p,staff){const nm=(g,j)=>{const m=S.members.find(x=>x.id===g.m[j]);return m||{name:g.n[j]||'?',skills:[]}};
@@ -2330,12 +2339,14 @@ function renderParty(){if(!S.ready)return loading;
   const T=ptState(),act=activeMembers(S.members).slice().sort((a,b)=>(powOf(b)||-1)-(powOf(a)||-1)||nameCmp(a.name,b.name));
   const opts=activeContents().map(c=>`<option value="${c.k}"${c.k===T.k?' selected':''}>${esc(c.name)}</option>`).join('');
   const pick=T.pick,mOf=id=>S.members.find(m=>m.id===id)||{name:'?'};
-  const chip=(id,where)=>{const m=mOf(id),pw=powOf(m);return `<button class="ptm${pick===id?' on':''}" data-action="ptPick" data-mid="${esc(id)}" aria-pressed="${pick===id}"><span class="n">${esc(m.name)}</span><span class="num hint">${pw?fmtPow(pw):'–'}</span>${skillChips((m.skills||[]).slice(0,2),'xs')}</button>`};
+  const chip=(id,where)=>{const m=mOf(id),pw=powOf(m);return `<button class="ptm${pick===id?' on':''}" data-action="ptPick" data-mid="${esc(id)}" aria-pressed="${pick===id}"><span class="n">${T.pin[id]!=null?'📌 ':''}${esc(m.name)}</span><span class="num hint">${pw?fmtPow(pw):'–'}</span>${skillChips((m.skills||[]).slice(0,2),'xs')}</button>`};
   const G=T.groups;
-  const groups=G?`<div class="ptg">${G.map((g,i)=>{const sum=ptSum(g),n=g.filter(id=>powOf(mOf(id))).length;return `<div class="ptbox${g.length>T.size?' over':''}"><div class="ptbox-h"><b>${i+1}파티</b><span class="hint">${g.length}/${T.size}명 · 합계 ${fmtPow(sum)}${n?` · 평균 ${fmtPow(Math.round(sum/n))}`:''}</span><span class="grow"></span>${pick&&!g.includes(pick)?`<button class="btn small" data-action="ptMove" data-g="${i}">여기로</button>`:''}</div>
+  const groups=G?`<div class="ptg">${G.map((g,i)=>{const sum=ptSum(g),n=g.filter(id=>powOf(mOf(id))).length;return `<div class="ptbox${g.length>T.size?' over':''}"><div class="ptbox-h"><b>${i+1}파티</b><span class="hint">${g.length}/${T.size}명 · 합계 ${fmtPow(sum)}${n?` · 평균 ${fmtPow(Math.round(sum/n))}`:''}</span><span class="grow"></span><button class="btn small ptx" data-action="ptDelG" data-g="${i}" title="이 파티 지우기 (사람은 대기로)" aria-label="${i+1}파티 지우기">✕</button></div>
       <div class="ptms">${g.map(id=>chip(id)).join('')||'<span class="hint">비어 있어요</span>'}</div></div>`}).join('')}
-      <div class="ptbox add"><button class="btn small" data-action="ptAddG">+ 파티 추가</button>${pick?'<button class="btn small" data-action="ptOut">선택한 사람 빼기</button>':''}</div></div>
-    <p class="hint">${pick?`<b>${esc(mOf(pick).name)}</b> 선택됨 → 다른 사람을 누르면 <b>자리 바꾸기</b>, [여기로]를 누르면 그 파티로 <b>옮기기</b>. 한 번 더 누르면 선택 취소.`:'이름을 누른 뒤 다른 사람을 누르면 서로 자리가 바뀌어요.'}</p>`:'';
+      <div class="ptbox bench"><div class="ptbox-h"><b>대기</b><span class="hint">${T.bench.length}명 · 파티에 안 들어간 참가자</span></div><div class="ptms">${T.bench.map(id=>chip(id)).join('')||'<span class="hint">없어요</span>'}</div>
+        <div class="row" style="margin-top:6px"><button class="btn small" data-action="ptAddG">+ 파티 추가</button></div></div></div>
+    ${pick?`<div class="ptbar" role="group" aria-label="${esc(mOf(pick).name)} 옮기기"><b>${esc(mOf(pick).name)}</b><span class="hint">→</span>${G.map((g,i)=>`<button class="btn small${g.includes(pick)?' primary':''}" data-action="ptTo" data-g="${i}">${i+1}</button>`).join('')}<button class="btn small" data-action="ptTo" data-g="-1">대기</button>${T.pin[pick]!=null?'<button class="btn small" data-action="ptUnpin">📌 고정 풀기</button>':''}<button class="btn small" data-action="ptOut">참가 빼기</button><button class="btn small" data-action="ptPick" data-mid="${esc(pick)}">닫기</button></div>`:''}
+    <p class="hint">${pick?'번호를 누르면 그 파티로 옮기고 <b>📌 고정</b>돼요 (자동으로 다시 나눠도 그대로). 다른 이름을 누르면 서로 자리를 바꿔요.':'이름을 누르면 파티 번호를 골라 옮길 수 있어요. 📌 = 번호를 지정한 사람 (자동 나누기에서 고정).'}</p>`:'';
   const editor=`<div class="panel tint-w"><div class="spread"><h2>파티 짜기 ${T.editId?'<span class="tag extra">수정 중</span>':''}</h2><span class="hint">운영진만 보여요</span></div>
     <div class="fg3"><label class="f">날짜<input type="date" id="ptDate" value="${T.date}"></label>
       <label class="f">콘텐츠<select id="ptC">${opts}</select></label>
@@ -2343,7 +2354,7 @@ function renderParty(){if(!S.ready)return loading;
     <label class="f">메모 (선택)<input type="text" id="ptTitle" maxlength="30" placeholder="예: 1차 / 보스 공략조" value="${esc(T.title)}"></label>
     <div class="spread" style="margin-top:10px"><b>참가자 <span class="num">${T.sel.size}</span>명</b><div class="row"><button class="btn small" data-action="ptSelAll">전체 선택</button><button class="btn small" data-action="ptSelNone">전체 해제</button></div></div>
     <div class="paygrid pt-sel">${act.map(m=>{const on=T.sel.has(m.id);return `<button class="paybtn${on?' on':''}" data-action="ptSel" data-mid="${esc(m.id)}" aria-pressed="${on}">${esc(m.name)} <small class="hint">${powOf(m)?fmtPow(powOf(m)):''}</small></button>`}).join('')}</div>
-    <div class="row" style="margin-top:10px"><button class="btn primary" data-action="ptAuto"${T.sel.size?'':' disabled'}>자동으로 나누기 (${T.sel.size?Math.ceil(T.sel.size/T.size):0}파티)</button>${G?`<button class="btn" data-action="ptSave">${T.editId?'수정 저장':'저장 · 문파원에게 공개'}</button><button class="btn" data-action="ptCopyCur">카톡 복사</button>`:''}<button class="btn small" data-action="ptReset">처음부터</button></div>
+    <div class="row" style="margin-top:10px"><button class="btn primary" data-action="ptAuto"${T.sel.size?'':' disabled'}>${G?'다시 ':''}자동으로 나누기 (${T.sel.size?Math.max(Math.ceil(T.sel.size/T.size),...Object.entries(T.pin).filter(([id])=>T.sel.has(id)).map(([,g])=>g+1)):0}파티${Object.keys(T.pin).length?` · 📌 ${Object.keys(T.pin).length}명 고정`:''})</button>${G?`<button class="btn" data-action="ptSave">${T.editId?'수정 저장':'저장 · 문파원에게 공개'}</button><button class="btn" data-action="ptCopyCur">카톡 복사</button>`:''}<button class="btn small" data-action="ptReset">처음부터</button></div>
     ${notes(['참가자를 고르고 [자동으로 나누기]를 누르면 <b>전투력이 골고루 섞이게</b> 나눠요 (센 순서대로 1→끝, 끝→1)','전투력 · 도술은 관리 → 전투력 · 도술에 적힌 값을 써요','저장하면 문파원 모두 [파티] 탭에서 볼 수 있어요 · 콘텐츠별 파티 인원은 기억해 둬요'])}
     ${groups}</div>`;
   return `<div class="col">${editor}${list}</div>`}
@@ -4316,23 +4327,27 @@ document.addEventListener('click',e=>{
   if(a==='dcDelYes'){const e=(S.dcatt||[]).find(x=>x.id===b.dataset.id);S.confirm=null;if(!e)return;
     guard(async()=>{await S.db.doc('dcatt/'+e.id).delete()},'디스코드 참석 기록을 지웠어요',{area:'출석',what:'디스코드 참석 기록 삭제',detail:`${e.date} ${e.content} · ${Object.keys(e.ppl||{}).length}명`});return}
   if(a&&a.startsWith('pt')&&a!=='ptCopy'&&!can('check'))return;
-  if(a==='ptSel'){const T=ptState(),id=b.dataset.mid;T.sel.has(id)?T.sel.delete(id):T.sel.add(id);render();return}
-  if(a==='ptSelAll'){const T=ptState();activeMembers(S.members).forEach(m=>T.sel.add(m.id));render();return}
-  if(a==='ptSelNone'){const T=ptState();T.sel.clear();render();return}
-  if(a==='ptAuto'){const T=ptState();T.groups=ptAuto([...T.sel],T.size);T.pick=null;render();return}
+  if(a==='ptSel'){const T=ptState(),id=b.dataset.mid;if(T.sel.has(id)){T.sel.delete(id);ptDrop(T,id)}else{T.sel.add(id);if(T.groups)T.bench.push(id)}render();return}
+  if(a==='ptSelAll'){const T=ptState();activeMembers(S.members).forEach(m=>{if(!T.sel.has(m.id)){T.sel.add(m.id);if(T.groups)T.bench.push(m.id)}});render();return}
+  if(a==='ptSelNone'){const T=ptState();T.sel.clear();T.groups=T.groups?T.groups.map(()=>[]):null;T.bench=[];T.pin={};T.pick=null;render();return}
+  if(a==='ptAuto'){const T=ptState();for(const id of Object.keys(T.pin))if(!T.sel.has(id))delete T.pin[id];T.groups=ptAuto([...T.sel],T.size,T.pin);T.bench=[];T.pick=null;render();return}
   if(a==='ptReset'){S.pt=null;render();return}
   if(a==='ptPick'){const T=ptState(),id=b.dataset.mid;if(!T.groups)return;
-    if(!T.pick){T.pick=id}else if(T.pick===id){T.pick=null}else{const A=T.groups.find(g=>g.includes(T.pick)),B=T.groups.find(g=>g.includes(id));if(A&&B){const i=A.indexOf(T.pick),j=B.indexOf(id);A[i]=id;B[j]=T.pick}T.pick=null}render();return}
-  if(a==='ptMove'){const T=ptState();if(!T.pick)return;T.groups.forEach(g=>{const i=g.indexOf(T.pick);if(i>=0)g.splice(i,1)});T.groups[+b.dataset.g].push(T.pick);T.pick=null;render();return}
-  if(a==='ptOut'){const T=ptState();if(!T.pick)return;T.groups.forEach(g=>{const i=g.indexOf(T.pick);if(i>=0)g.splice(i,1)});T.sel.delete(T.pick);T.pick=null;render();return}
+    if(!T.pick||T.pick===id){T.pick=T.pick===id?null:id}else{const at=x=>{const gi=T.groups.findIndex(g=>g.includes(x));return gi>=0?[T.groups[gi],gi]:[T.bench,-1]};const [A,ai]=at(T.pick),[B,bi]=at(id),i=A.indexOf(T.pick),j=B.indexOf(id);A[i]=id;B[j]=T.pick;
+      const p1=T.pick;[[p1,bi],[id,ai]].forEach(([x,g])=>{if(g>=0)T.pin[x]=g;else delete T.pin[x]});T.pick=null}render();return}
+  if(a==='ptTo'){const T=ptState(),id=T.pick;if(!id)return;const g=+b.dataset.g;ptDrop(T,id,true);if(g<0){T.bench.push(id);delete T.pin[id]}else{T.groups[g].push(id);T.pin[id]=g}T.pick=null;render();return}
+  if(a==='ptUnpin'){const T=ptState();if(T.pick)delete T.pin[T.pick];render();return}
+  if(a==='ptOut'){const T=ptState();if(!T.pick)return;T.sel.delete(T.pick);ptDrop(T,T.pick);T.pick=null;render();return}
+  if(a==='ptDelG'){const T=ptState(),g=+b.dataset.g;if(!T.groups||!T.groups[g])return;T.bench.push(...T.groups[g]);T.groups.splice(g,1);
+    for(const [id,v] of Object.entries(T.pin)){if(v===g)delete T.pin[id];else if(v>g)T.pin[id]=v-1}T.pick=null;render();return}
   if(a==='ptAddG'){const T=ptState();T.groups.push([]);render();return}
   if(a==='ptCopyCur'){const T=ptState();if(!T.groups)return;copyText(ptText({date:T.date,k:T.k,title:T.title,groups:T.groups.filter(g=>g.length).map(g=>({m:g,n:[]}))}),'카톡용 파티 명단을 복사했어요');return}
   if(a==='ptCopy'){const p=(S.parties||[]).find(x=>x.id===b.dataset.id);if(p)copyText(ptText(p),'카톡용 파티 명단을 복사했어요');return}
   if(a==='ptSave'){const T=ptState();const groups=(T.groups||[]).filter(g=>g.length);if(!groups.length){toast('파티가 비어 있어요');return}
     const doc={date:T.date,k:T.k,title:T.title,size:T.size,groups:groups.map(g=>({m:[...g],n:g.map(id=>(S.members.find(m=>m.id===id)||{}).name||'')})),at:Date.now(),by:myName()};
     const ref=T.editId?S.db.doc('parties/'+T.editId):S.db.collection('parties').doc();
-    guard(async()=>{await ref.set(doc);const ps={...(S.config.partySizes||{}),[T.k]:T.size};if(ptSizeOf(T.k)!==T.size&&S.isOwner)await saveConfig({partySizes:ps}).catch(()=>{});S.pt=null},T.editId?'파티를 고쳤어요':'파티를 저장했어요 · 문파원도 볼 수 있어요',{area:'파티',what:T.editId?'파티 수정':'파티 저장',detail:`${T.date} ${cname(T.k)} ${groups.length}파티`});return}
-  if(a==='ptEdit'){const p=(S.parties||[]).find(x=>x.id===b.dataset.id);if(!p)return;S.pt={date:p.date,k:p.k,size:p.size||ptSizeOf(p.k),title:p.title||'',sel:new Set(p.groups.flatMap(g=>g.m)),groups:p.groups.map(g=>[...g.m]),pick:null,editId:p.id};window.scrollTo({top:0,behavior:'smooth'});render();return}
+    guard(async()=>{await ref.set(doc);const ps={...(S.config.partySizes||{}),[T.k]:T.size};if(ptSizeOf(T.k)!==T.size&&S.isOwner)await saveConfig({partySizes:ps}).catch(()=>{});S.pt=null},(T.editId?'파티를 고쳤어요':'파티를 저장했어요 · 문파원도 볼 수 있어요')+(T.bench.length?` (대기 ${T.bench.length}명은 빠졌어요)`:''),{area:'파티',what:T.editId?'파티 수정':'파티 저장',detail:`${T.date} ${cname(T.k)} ${groups.length}파티`});return}
+  if(a==='ptEdit'){const p=(S.parties||[]).find(x=>x.id===b.dataset.id);if(!p)return;S.pt={date:p.date,k:p.k,size:p.size||ptSizeOf(p.k),title:p.title||'',sel:new Set(p.groups.flatMap(g=>g.m)),groups:p.groups.map(g=>[...g.m]),bench:[],pin:{},pick:null,editId:p.id};window.scrollTo({top:0,behavior:'smooth'});render();return}
   if(a==='ptDel'){S.confirm='pt:'+b.dataset.id;render();return}
   if(a==='ptDelYes'){const id=b.dataset.id;S.confirm=null;guard(()=>S.db.doc('parties/'+id).delete(),'파티를 지웠어요',{area:'파티',what:'파티 삭제',detail:id});return}
   if(a==='dcOpen'){S.dcOpen=S.dcOpen===b.dataset.id?null:b.dataset.id;render();return}
