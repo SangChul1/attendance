@@ -3409,11 +3409,14 @@ function pubSummary(){const L=ledgerRows();const bal=L.length?L[L.length-1].bal:
       it:rwItems(r).map(o=>({n:o.x.name||'',v:+o.v||0,p:isPaid(r,o.i)?1:0}))}});  /* Firestore는 배열 안 배열을 못 저장 → 객체로 */
   return {bal,recs}}
 let pubT=0;
+/* 키 순서와 상관없이 같은 내용이면 같은 글자 (Firestore가 돌려주는 키 순서가 달라도 비교되게) */
+function stableStr(v){if(Array.isArray(v))return '['+v.map(stableStr).join(',')+']';if(v&&typeof v==='object')return '{'+Object.keys(v).sort().map(k=>JSON.stringify(k)+':'+stableStr(v[k])).join(',')+'}';return JSON.stringify(v===undefined?null:v)}
+let pubLast=0;
 function pubWrite(force){if(!S.db||S.demo||!S.authUser||!can('manage')||!S.rwGot)return Promise.resolve(false);const P=pubSummary();
   /* 기록을 아직 못 불러온 상태에서 빈 요약으로 덮어쓰지 않게 */
-  if(!force&&!P.recs.length&&S.pub&&(S.pub.recs||[]).length)return Promise.resolve(false);const cur=S.pub?JSON.stringify({bal:S.pub.bal,recs:S.pub.recs}):'';if(!force&&cur===JSON.stringify(P))return Promise.resolve(false);
+  if(!force&&!P.recs.length&&S.pub&&(S.pub.recs||[]).length)return Promise.resolve(false);const cur=S.pub?stableStr({bal:S.pub.bal,recs:S.pub.recs}):'';if(!force&&cur===stableStr(P))return Promise.resolve(false);
   const doc={...P,at:Date.now()};return S.db.doc('pub/settle').set(doc).then(()=>{const had=S.pubErr;S.pubErr='';if(had||!S.pubGot){S.pub=doc;render()}return true},e=>{S.pubErr=((e&&e.code)||'error')+(e&&e.message?' · '+String(e.message).slice(0,120):'');console.warn('pub',e);render();throw e})}
-function schedulePub(){if(!S.db||S.demo||!can('manage')||!S.rwGot)return;if(!S.pubGot&&!S.pubErr)return;clearTimeout(pubT);pubT=setTimeout(()=>{if(!S.authUser||!can('manage')||!S.rwGot)return;try{pubWrite(false).catch(()=>{})}catch(e){console.warn('pub',e)}},1500)}
+function schedulePub(){if(!S.db||S.demo||!can('manage')||!S.rwGot)return;if(!S.pubGot&&!S.pubErr)return;clearTimeout(pubT);pubT=setTimeout(()=>{if(!S.authUser||!can('manage')||!S.rwGot||document.visibilityState==='hidden')return;if(Date.now()-pubLast<10e3){schedulePub();return}try{pubLast=Date.now();pubWrite(false).catch(()=>{})}catch(e){console.warn('pub',e)}},1500)}
 function renderPayout(){
   const st=can('manage')&&!S.demo?`<div class="panel tint-w"><div class="spread"><h2 style="font-size:16px">운영진용 · 공개 상태</h2><button class="btn small" data-action="pubSync">지금 갱신</button></div>
     ${S.pubErr?`<p class="hint" style="color:var(--seal)"><b>공개 요약을 저장하지 못했어요 (${esc(S.pubErr)}).</b> Firebase 규칙에 <code>match /pub/{id}</code>가 게시됐는지 확인해 주세요. 게시 후 새로고침하면 돼요.</p>`
