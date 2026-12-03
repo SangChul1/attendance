@@ -1559,6 +1559,15 @@ label.chk .nmust{margin:0 2px 0 0}
 .ledger td,.ledger th{vertical-align:middle}
 .ledger td:nth-child(4),.ledger td:nth-child(5){white-space:nowrap}
 .calc-only{margin-bottom:-4px}
+
+/* 휴대폰 상단 탭: 한 줄 고정 (아이콘 위 · 짧은 이름 아래) */
+nav.tabs.mnav{display:grid;grid-template-columns:repeat(var(--n,6),minmax(0,1fr));gap:2px;overflow:visible;padding-bottom:2px}
+nav.tabs.mnav button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:6px 0 7px;min-width:0;font-size:11.5px;line-height:1.15;white-space:nowrap;letter-spacing:-.2px;border-radius:10px}
+nav.tabs.mnav .ti,#opsPop .ti{display:inline-flex}nav.tabs.mnav button .ti{margin:0}nav.tabs.mnav button .ti svg{width:20px;height:20px}
+#opsPop{position:fixed;right:12px;z-index:60;display:flex;flex-direction:column;min-width:170px;padding:6px;border:1px solid var(--line);border-radius:12px;background:var(--surface);box-shadow:0 10px 30px rgba(0,0,0,.22)}
+#opsPop button{display:flex;align-items:center;gap:8px;padding:11px 12px;border:0;background:none;border-radius:8px;text-align:left;font-weight:600;color:var(--ink);min-height:44px}
+#opsPop button[aria-current="true"]{background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--accent)}
+#opsPop .ti svg{width:18px;height:18px}
 </style>
 </head>
 <body>
@@ -1677,7 +1686,7 @@ apply();})();
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { getFirestore, doc as fdoc, collection as fcol, setDoc, updateDoc, deleteDoc, getDoc, getDocs, runTransaction, increment, onSnapshot as fsnap, query, orderBy as fOrder, limit as fLimit, where as fWhere } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc as fdoc, collection as fcol, setDoc, updateDoc, deleteDoc, getDoc, getDocs, runTransaction, increment, onSnapshot as fsnapRaw, query, orderBy as fOrder, limit as fLimit, where as fWhere } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 /* ====== 문파별 Firebase 설정 (문파를 추가하려면 여기에 한 줄 더) ====== */
 const GUILDS = {
@@ -1938,10 +1947,22 @@ const TAB_ICON={
   me:'<svg viewBox="0 0 24 24"><circle cx="12" cy="8.2" r="3.7"/><path d="M4.8 20.2c1.3-3.7 4.1-5.6 7.2-5.6s5.9 1.9 7.2 5.6"/></svg>',
   admin:'<svg viewBox="0 0 24 24"><path d="M12 3.3 19 6v5.7c0 4.3-3 7.7-7 9-4-1.3-7-4.7-7-9V6Z"/><path d="m9.2 12 2 2 3.8-4"/></svg>'};
 function renderNav(){
-  const tabs=[['home','홈'],['check','출석 체크'],['party','파티'],['stats','통계'],['settle','월간 정산'],...(S.canWrite&&!S.demo?[['pay','정산 관리']]:[]),['me','내 출석'],...(S.authUser||(!S.authKnown&&S.tab==='admin')?[['admin',S.canWrite?'관리':S.authUser?'내 계정':'관리']]:[])];
+  const tabs=[['home','홈'],['check','출석 체크'],...(can('check')&&!S.demo?[['party','파티']]:[]),['stats','통계'],['settle','월간 정산'],...(S.canWrite&&!S.demo?[['pay','정산 관리']]:[]),['me','내 출석'],...(S.authUser||(!S.authKnown&&S.tab==='admin')?[['admin',S.canWrite?'관리':S.authUser?'내 계정':'관리']]:[])];
   if(!tabs.some(t=>t[0]===S.tab))S.tab='home';
-  const el=$('#tabs');const html=tabs.map(([k,l])=>`<button role="tab" data-action="tab" data-tab="${k}" aria-selected="${S.tab===k}"><span class="ti" aria-hidden="true">${TAB_ICON[k]||''}</span>${l}</button>`).join('');
+  /* 휴대폰: 아이콘 + 짧은 이름으로 한 줄에 다 보이게, 정산 관리 · 관리는 [운영] 하나로 묶음 */
+  const mob=window.innerWidth<=600,SH={check:'출석',settle:'정산',pay:'정산 관리',me:'내 출석'};
+  const ops=mob?tabs.filter(t=>t[0]==='pay'||t[0]==='admin'):[],grp=ops.length>=2;
+  const list=grp?tabs.filter(t=>t[0]!=='pay'&&t[0]!=='admin').concat([['ops','운영']]):tabs;
+  const inOps=grp&&ops.some(t=>t[0]===S.tab);
+  const el=$('#tabs');el.classList.toggle('mnav',mob);el.style.setProperty('--n',list.length);
+  const html=list.map(([k,l])=>k==='ops'?`<button role="tab" data-action="opsMenu" aria-haspopup="menu" aria-expanded="${!!S.opsOpen}" aria-selected="${inOps}"><span class="ti" aria-hidden="true">${TAB_ICON.admin}</span>${l} ▾</button>`
+    :`<button role="tab" data-action="tab" data-tab="${k}" aria-selected="${S.tab===k}"><span class="ti" aria-hidden="true">${TAB_ICON[k]||''}</span>${mob?(SH[k]||l):l}</button>`).join('');
   if(renderNav._h!==html){el.innerHTML=html;renderNav._h=html}
+  let pop=document.getElementById('opsPop');
+  if(grp&&S.opsOpen){if(!pop){pop=document.createElement('div');pop.id='opsPop';pop.setAttribute('role','menu');document.body.appendChild(pop)}
+    const r=el.getBoundingClientRect();pop.style.top=Math.round(r.bottom+6)+'px';
+    pop.innerHTML=ops.map(([k,l])=>`<button role="menuitem" data-action="tab" data-tab="${k}" aria-current="${S.tab===k}"><span class="ti" aria-hidden="true">${TAB_ICON[k]||''}</span>${esc(l)}</button>`).join('')}
+  else if(pop)pop.remove();
 }
 function blockNote(){return S.canWrite&&(S.logBlocked||S.warnBlocked)?'<div class="readonly-note" style="color:var(--seal)">변경 이력이나 경고 기록이 저장되지 않고 있어요. Firebase의 Firestore 규칙을 새 버전으로 바꿔 주세요.</div>':''}
 function roNote(){if(S.canWrite)return '';
@@ -2315,10 +2336,11 @@ function renderDcPanel(members){const L=(S.dcatt||[]).filter(e=>e.g===GKEY&&e.da
           ${bad.map(x=>`<span class="dcp-n bad">${esc(x.nick)} <select data-action="dcLink" data-id="${esc(e.id)}" data-dc="${esc(x.id)}" aria-label="${esc(x.nick)} 문파원 연결"><option value="">문파원 연결…</option>${members.map(m=>`<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('')}</select></span>`).join('')}
           ${bad.length?'<p class="hint" style="margin:4px 0 0;width:100%">못 찾음 = 디스코드 서버 별명이 문파원 이름과 달라요. 연결하면 다음부터 자동으로 찾아요.</p>':''}</div>`:''}</div>`}).join('')}</div>`}
 /* ---------- 파티 짜기 ---------- */
-function ptState(){if(S.pt)return S.pt;const k=(activeContents().find(c=>c.main)||activeContents()[0]||{}).k||'';
+function ptState(){if(S.pt)return S.pt;try{const o=JSON.parse(localStorage.getItem('att.pt.'+GKEY)||'null');if(o&&Array.isArray(o.sel)){o.sel=new Set(o.sel.filter(id=>S.members.some(m=>m.id===id&&m.active!==false)));o.bench=o.bench||[];o.pin=o.pin||{};o.pick=null;if(o.groups)o.groups=o.groups.map(g=>g.filter(id=>o.sel.has(id)));return S.pt=o}}catch(_){}const k=(activeContents().find(c=>c.main)||activeContents()[0]||{}).k||'';
   return S.pt={date:gameDay(),k,size:ptSizeOf(k),title:'',sel:new Set(),groups:null,bench:[],pin:{},pick:null,editId:null}}
 const cname=k=>CMAP[k]?.name||k;
-const ptSizeOf=k=>{const c=(S.config.partySizes||{})[k];if(c!=null)return num(c,4,2,20);const p=(S.parties||[]).find(x=>x.k===k&&x.size);return p?num(p.size,4,2,20):4};
+const ptSizeOf=k=>{let m={};try{m=JSON.parse(localStorage.getItem('att.ptSize.'+GKEY)||'{}')}catch(_){}const c=m[k]??(S.config.partySizes||{})[k];return c!=null?num(c,4,2,20):4};
+function ptKeep(){const T=S.pt;try{if(!T){localStorage.removeItem('att.pt.'+GKEY);return}localStorage.setItem('att.pt.'+GKEY,JSON.stringify({...T,sel:[...T.sel],pick:null}));const m=JSON.parse(localStorage.getItem('att.ptSize.'+GKEY)||'{}');m[T.k]=T.size;localStorage.setItem('att.ptSize.'+GKEY,JSON.stringify(m))}catch(_){}}
 /* 자동 나누기: 📌 고정한 사람은 그 파티에 두고, 나머지는 센 순서대로 '인원이 가장 적은 → 그중 전투력 합이 낮은' 파티에 넣음 */
 function ptAuto(ids,size,pin){pin=pin||{};const mOf=id=>S.members.find(m=>m.id===id),pw=id=>powOf(mOf(id)||{})||0;
   const pinned=ids.filter(id=>pin[id]!=null),rest=ids.filter(id=>pin[id]==null&&mOf(id));
@@ -2336,16 +2358,8 @@ function ptSwap(T,a,b){const at=x=>{const gi=T.groups.findIndex(g=>g.includes(x)
 function ptDrop(T,id,keepPin){if(T.groups)T.groups.forEach(g=>{const i=g.indexOf(id);if(i>=0)g.splice(i,1)});const i=T.bench.indexOf(id);if(i>=0)T.bench.splice(i,1);if(!keepPin)delete T.pin[id]}
 function ptText(p){const nm=id=>(S.members.find(m=>m.id===id)||{}).name;
   return [`🛡 [${mdd(p.date)} ${cname(p.k)}] 파티${p.title?' · '+p.title:''}`,'',...p.groups.map((g,i)=>`${i+1}파티: ${g.m.map((id,j)=>nm(id)||g.n[j]||'?').join(', ')}`)].join('\n')}
-function ptCard(p,staff){const nm=(g,j)=>{const m=S.members.find(x=>x.id===g.m[j]);return m||{name:g.n[j]||'?',skills:[]}};
-  return `<div class="ptc"><div class="ptc-h"><span class="chip" ${ck(p.k)}>${esc(cshort(p.k))}</span><b>${mdd(p.date)}</b>${p.title?`<span>${esc(p.title)}</span>`:''}<span class="hint">${p.groups.length}파티 · ${p.groups.reduce((a,g)=>a+g.m.length,0)}명</span><span class="grow"></span>
-    <button class="btn small" data-action="ptCopy" data-id="${esc(p.id)}">카톡 복사</button>
-    ${staff?`<button class="btn small" data-action="ptEdit" data-id="${esc(p.id)}">수정</button>${S.confirm==='pt:'+p.id?`<button class="btn small danger" data-action="ptDelYes" data-id="${esc(p.id)}">정말 삭제</button><button class="btn small" data-action="cancel">취소</button>`:`<button class="btn small" data-action="ptDel" data-id="${esc(p.id)}">삭제</button>`}`:''}</div>
-    <div class="ptg">${p.groups.map((g,i)=>`<div class="ptbox"><div class="ptbox-h"><b>${i+1}파티</b><span class="hint">${g.m.length}명</span></div><ul>${g.m.map((id,j)=>{const m=nm(g,j);return `<li${S.me&&S.me===id?' class="me"':''}><span class="n">${esc(m.name)}</span><span class="sks">${skillChips((m.skills||[]).slice(0,2),'xs')}</span></li>`}).join('')}</ul></div>`).join('')}</div></div>`}
 function renderParty(){if(!S.ready)return loading;
-  const staff=can('check')&&!S.demo,L=S.parties||[],RP=pager('party',L.length,5,'');
-  const list=`<div class="panel"><div class="spread"><h2>🛡 파티</h2><span class="hint">운영진이 짠 파티 · 최근 순</span></div>
-    ${L.length?L.slice(RP.a,RP.b).map(p=>ptCard(p,staff)).join('')+RP.html:'<p class="hint">아직 저장된 파티가 없어요.</p>'}</div>`;
-  if(!staff)return `<div class="col">${list}</div>`;
+  if(!can('check')||S.demo)return `<div class="col"><div class="panel"><h2>🛡 파티 짜기</h2><p class="hint">운영진 전용 기능이에요.</p></div></div>`;
   const T=ptState(),act=activeMembers(S.members).slice().sort((a,b)=>(powOf(b)||-1)-(powOf(a)||-1)||nameCmp(a.name,b.name));
   const opts=activeContents().map(c=>`<option value="${c.k}"${c.k===T.k?' selected':''}>${esc(c.name)}</option>`).join('');
   const pick=T.pick,mOf=id=>S.members.find(m=>m.id===id)||{name:'?'};
@@ -2367,7 +2381,7 @@ function renderParty(){if(!S.ready)return loading;
     <p class="hint">번호를 바꾸면 바로 그 파티로 옮기고 📌 고정돼요 (자동으로 다시 나눠도 그대로).</p>`:'';
   const vbar=G?`<div class="subtabs pt-vbar" role="tablist"><button role="tab" data-action="ptView" data-k="board" aria-selected="${view==='board'}">🧩 파티판</button><button role="tab" data-action="ptView" data-k="list" aria-selected="${view==='list'}">📋 명단</button></div>`:'';
   const selOpen=!G||S.ptSelOpen;
-  const editor=`<div class="panel tint-w"><div class="spread"><h2>파티 짜기 ${T.editId?'<span class="tag extra">수정 중</span>':''}</h2><span class="hint">운영진만 보여요</span></div>
+  const editor=`<div class="panel tint-w"><div class="spread"><h2>🛡 파티 짜기</h2><span class="hint">저장하지 않아요 · 이 브라우저에서만 짜고 카톡으로 공지</span></div>
     <div class="fg3"><label class="f">날짜<input type="date" id="ptDate" value="${T.date}"></label>
       <label class="f">콘텐츠<select id="ptC">${opts}</select></label>
       <label class="f">파티 인원<input type="number" id="ptSize" min="2" max="20" value="${T.size}"></label></div>
@@ -2375,12 +2389,15 @@ function renderParty(){if(!S.ready)return loading;
     <details class="ptseld"${selOpen?' open':''} data-ptsel><summary><b>참가자 <span class="num">${T.sel.size}</span>명</b> <span class="hint">${selOpen?'눌러서 접기':'눌러서 고르기'}</span></summary>
     <div class="row" style="margin:6px 0"><button class="btn small" data-action="ptSelAll">전체 선택</button><button class="btn small" data-action="ptSelNone">전체 해제</button></div>
     <div class="paygrid pt-sel">${act.map(m=>{const on=T.sel.has(m.id);return `<button class="paybtn${on?' on':''}" data-action="ptSel" data-mid="${esc(m.id)}" aria-pressed="${on}">${esc(m.name)} <small class="hint">${powOf(m)?fmtPow(powOf(m)):''}</small></button>`}).join('')}</div></details>
-    <div class="row" style="margin-top:10px"><button class="btn primary" data-action="ptAuto"${T.sel.size?'':' disabled'}>${G?'다시 ':''}자동으로 나누기 (${T.sel.size?Math.max(Math.ceil(T.sel.size/T.size),...Object.entries(T.pin).filter(([id])=>T.sel.has(id)).map(([,g])=>g+1)):0}파티${Object.keys(T.pin).length?` · 📌 ${Object.keys(T.pin).length}명 고정`:''})</button>${G?`<button class="btn" data-action="ptSave">${T.editId?'수정 저장':'저장 · 문파원에게 공개'}</button><button class="btn" data-action="ptCopyCur">카톡 복사</button>`:''}<button class="btn small" data-action="ptReset">처음부터</button></div>
-    ${notes(['참가자를 고르고 [자동으로 나누기]를 누르면 <b>전투력이 골고루 섞이게</b> 나눠요 (센 순서대로 1→끝, 끝→1)','전투력 · 도술은 관리 → 전투력 · 도술에 적힌 값을 써요','저장하면 문파원 모두 [파티] 탭에서 볼 수 있어요 · 콘텐츠별 파티 인원은 기억해 둬요'])}
+    <div class="row" style="margin-top:10px"><button class="btn primary" data-action="ptAuto"${T.sel.size?'':' disabled'}>${G?'다시 ':''}자동으로 나누기 (${T.sel.size?Math.max(Math.ceil(T.sel.size/T.size),...Object.entries(T.pin).filter(([id])=>T.sel.has(id)).map(([,g])=>g+1)):0}파티${Object.keys(T.pin).length?` · 📌 ${Object.keys(T.pin).length}명 고정`:''})</button>${G?`<button class="btn" data-action="ptCopyCur">📋 카톡 복사</button>`:''}<button class="btn small" data-action="ptReset">처음부터</button></div>
+    ${notes(['참가자를 고르고 [자동으로 나누기]를 누르면 <b>전투력이 골고루 섞이게</b> 나눠요 (센 순서대로 1→끝, 끝→1)','전투력 · 도술은 관리 → 전투력 · 도술에 적힌 값을 써요','파티는 서버에 저장하지 않아요 · 짜던 파티는 이 브라우저에만 남아요 (새로고침해도 유지, [처음부터]로 지우기)'])}
     ${vbar}${view==='list'?listV:groups}</div>`;
-  return `<div class="col">${editor}${list}</div>`}
+  ptKeep();
+  return `<div class="col">${editor}</div>`}
 /* 파티판 끌어다 놓기 (PC) · 참가자 접기 기억 */
 document.addEventListener('click',e=>{const sm=e.target.closest&&e.target.closest('[data-ptsel] > summary');if(!sm)return;e.preventDefault();if(!ptState().groups)return;S.ptSelOpen=!S.ptSelOpen;render()},true);
+document.addEventListener('click',e=>{if(!S.opsOpen)return;if(e.target.closest&&e.target.closest('#opsPop,[data-action=opsMenu]'))return;S.opsOpen=false;renderNav()},true);
+let navRT=0;window.addEventListener('resize',()=>{clearTimeout(navRT);navRT=setTimeout(()=>{S.opsOpen=false;renderNav()},150)});
 let ptDragId=null;
 document.addEventListener('dragstart',e=>{const c=e.target.closest&&e.target.closest('.ptm[draggable]');if(!c)return;ptDragId=c.dataset.mid;try{e.dataTransfer.setData('text/plain',ptDragId);e.dataTransfer.effectAllowed='move'}catch(x){}c.classList.add('dragging')});
 document.addEventListener('dragend',e=>{ptDragId=null;document.querySelectorAll('.ptm.dragging,.ptdrop.dragover').forEach(x=>x.classList.remove('dragging','dragover'))});
@@ -3101,9 +3118,11 @@ function readContentForm(){
 const JCOLS=['members','sessions','warnings','notes','rewards','purchases','locks','notices','nimg'];
 async function exportJson(){
   try{toast('전체 데이터를 모으는 중이에요…');await loadOlderAll();
+    const grab=async c=>(await S.db.collection(c).get()).docs.map(d=>({id:d.id,...d.data()}));
+    const purAll=S.purGot?S.purchases:await grab('purchases').catch(()=>S.purchases||[]);
     const strip=o=>{const {id,...d}=o;return d};
     const data={members:S.members.map(x=>({id:x.id,d:strip(x)})),sessions:allSessions().map(x=>({id:x.id,d:strip(x)})),warnings:S.warnings.map(x=>({id:x.id,d:strip(x)})),
-      notes:Object.entries(S.notes).map(([id,d])=>({id,d})),rewards:[...S.rewards,...(S.ledger||[])].map(x=>({id:x.id,d:strip(x)})),purchases:S.purchases.map(x=>({id:x.id,d:strip(x)})),notices:S.notices.map(x=>({id:x.id,d:strip(x)})),
+      notes:Object.entries(S.notes).map(([id,d])=>({id,d})),rewards:[...S.rewards,...(S.ledger||[])].map(x=>({id:x.id,d:strip(x)})),purchases:purAll.map(x=>({id:x.id,d:strip(x)})),notices:S.notices.map(x=>({id:x.id,d:strip(x)})),
       locks:Object.entries(S.locks).map(([id,d])=>({id,d})),config:S.config,...(S.isOwner?{admins:S.admins.map(x=>({id:x.id,d:strip(x)}))}:{})};
     const body=JSON.stringify({app:'guild-attendance',version:1,exportedAt:Date.now(),by:myName(),guild:S.config.guild||'',gkey:GKEY,data});
     const blob=new Blob([body],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`문파출석_완전백업_${todayStr()}.json`;document.body.appendChild(a);a.click();
@@ -3115,7 +3134,7 @@ async function readJson(f){
   S.jimp={loading:true};render();
   try{const j=JSON.parse(await f.text());if(!j||j.app!=='guild-attendance'||!j.data)throw new Error('format');
     S.olderRange=null;await loadOlderAll();
-    const have={members:new Set(S.members.map(x=>x.id)),sessions:new Set(allSessions().map(x=>x.id)),warnings:new Set(S.warnings.map(x=>x.id)),notes:new Set(Object.keys(S.notes)),rewards:new Set([...S.rewards,...(S.ledger||[])].map(x=>x.id)),purchases:new Set(S.purchases.map(x=>x.id)),notices:new Set(S.notices.map(x=>x.id)),locks:new Set(Object.keys(S.locks)),admins:new Set(S.admins.map(x=>x.id))};
+    const have={members:new Set(S.members.map(x=>x.id)),sessions:new Set(allSessions().map(x=>x.id)),warnings:new Set(S.warnings.map(x=>x.id)),notes:new Set(Object.keys(S.notes)),rewards:new Set([...S.rewards,...(S.ledger||[])].map(x=>x.id)),purchases:new Set(S.purchases.map(x=>x.id)),notices:new Set(S.notices.map(x=>x.id)),locks:new Set(Object.keys(S.locks)),admins:new Set(S.admins.map(x=>x.id)),parties:new Set((S.parties||[]).map(x=>x.id)),nimg:new Set()};
     const cols=[...JCOLS,...(S.isOwner&&j.data.admins?['admins']:[])];const plan={};let total=0;
     for(const c of cols){const list=(Array.isArray(j.data[c])?j.data[c]:[]).filter(x=>x&&typeof x.id==='string'&&x.id&&!x.id.includes('/')&&x.d&&typeof x.d==='object');plan[c]={all:list.length,add:list.filter(x=>!have[c].has(x.id))};total+=plan[c].add.length}
     S.jimp={plan,total,cols,config:j.data.config||null,exportedAt:j.exportedAt,guild:j.guild||'',gkey:j.gkey||''}}
@@ -3129,7 +3148,7 @@ async function runJson(){
   S.jimp=ok?{finished:true,count:J.done}:null;S.olderRange=null;S.older=[];render();if(ok)toast('복원을 마쳤어요');
 }
 function renderJson(){
-  const J=S.jimp,L={members:'문파원',sessions:'회차',warnings:'경고',notes:'메모',rewards:'지급 기록',purchases:'구매 기록',notices:'공지',locks:'월 마감',admins:'운영진'};let body='';
+  const J=S.jimp,L={members:'문파원',sessions:'회차',warnings:'경고',notes:'메모',rewards:'지급 기록',purchases:'구매 기록',notices:'공지',locks:'월 마감',admins:'운영진',parties:'파티',nimg:'공지 사진'};let body='';
   if(J){if(J.loading)body='<p class="hint">파일을 확인하는 중이에요…</p>';else if(J.error)body=`<div class="confirm">${esc(J.error)}</div>`;
     else if(J.finished)body=`<p class="hint">${J.count}건을 복원했어요.</p><div class="row"><button class="btn small" data-action="jClear">닫기</button></div>`;
     else body=`${(J.gkey&&J.gkey!==GKEY)||(!J.gkey&&J.guild&&S.config.guild&&J.guild!==S.config.guild)?`<div class="confirm">⚠ 다른 문파(${esc(J.guild||J.gkey)}) 백업이에요. 지금 문파(${esc(S.config.guild||'')})에 복원하면 기록이 섞여요. 맞는지 꼭 확인해 주세요.</div>`:''}<div class="notebox">${J.exportedAt?`${hm(J.exportedAt)}에 받은 백업${J.guild?` · ${esc(J.guild)}`:''}\n`:''}${J.cols.map(c=>`${L[c]} ${J.plan[c].all}건 중 새로 추가 ${J.plan[c].add.length}건`).join('\n')}</div>
@@ -4266,7 +4285,8 @@ document.addEventListener('click',e=>{
   if(a==='gPick'){S.gPick=true;render();$('#gbox .gp-card.on')?.focus();return}
   if(a==='gClose'){if(b.classList.contains('overlay')&&e.target!==b)return;S.gPick=false;render();return}
   if(a==='gGo'){const k=b.dataset.g;if(!GUILDS[k])return;if(k===GKEY){S.gPick=false;render();return}try{localStorage.setItem('att.guild',k)}catch(_){}const u=new URL(location.href);u.searchParams.set('g',k);location.href=u.toString();return}
-  if(a==='tab'){if(b.dataset.tab==='pay'&&S.tab!=='pay')S.sview='table';S.tab=b.dataset.tab;remember('tab',S.tab);S.confirm=null;S.wkPop=false;S.selMode=false;S.sel=new Set();render();window.scrollTo({top:0});return}
+  if(a==='opsMenu'){S.opsOpen=!S.opsOpen;renderNav();return}
+  if(a==='tab'){S.opsOpen=false;if(b.dataset.tab==='pay'&&S.tab!=='pay')S.sview='table';S.tab=b.dataset.tab;remember('tab',S.tab);S.confirm=null;S.wkPop=false;S.selMode=false;S.sel=new Set();render();window.scrollTo({top:0});return}
   if(a==='openUnc'){S.mt.check='sheet';S.openSid=b.dataset.sid;S.onlyUnchecked=true;S.confirm=null;S.editSid=null;S.search='';S.hist=null;render();scrollSheet();return}
   if(a==='wkPop'){S.wkPop=true;S.wkPopOff=0;render();$('#wkbox .nv-x')?.focus();return}
   if(a==='wkPopClose'){if(b.classList.contains('overlay')&&e.target!==b)return;S.wkPop=false;render();$('.hero-wk')?.focus();return}
@@ -4358,12 +4378,12 @@ document.addEventListener('click',e=>{
   if(a==='dcDel'){S.confirm='dcDel:'+b.dataset.id;render();return}
   if(a==='dcDelYes'){const e=(S.dcatt||[]).find(x=>x.id===b.dataset.id);S.confirm=null;if(!e)return;
     guard(async()=>{await S.db.doc('dcatt/'+e.id).delete()},'디스코드 참석 기록을 지웠어요',{area:'출석',what:'디스코드 참석 기록 삭제',detail:`${e.date} ${e.content} · ${Object.keys(e.ppl||{}).length}명`});return}
-  if(a&&a.startsWith('pt')&&a!=='ptCopy'&&!can('check'))return;
+  if(a&&a.startsWith('pt')&&!can('check'))return;
   if(a==='ptSel'){const T=ptState(),id=b.dataset.mid;if(T.sel.has(id)){T.sel.delete(id);ptDrop(T,id)}else{T.sel.add(id);if(T.groups)T.bench.push(id)}render();return}
   if(a==='ptSelAll'){const T=ptState();activeMembers(S.members).forEach(m=>{if(!T.sel.has(m.id)){T.sel.add(m.id);if(T.groups)T.bench.push(m.id)}});render();return}
   if(a==='ptSelNone'){const T=ptState();T.sel.clear();T.groups=T.groups?T.groups.map(()=>[]):null;T.bench=[];T.pin={};T.pick=null;render();return}
   if(a==='ptAuto'){const T=ptState();for(const id of Object.keys(T.pin))if(!T.sel.has(id))delete T.pin[id];T.groups=ptAuto([...T.sel],T.size,T.pin);T.bench=[];T.pick=null;S.ptSelOpen=false;render();return}
-  if(a==='ptReset'){S.pt=null;render();return}
+  if(a==='ptReset'){S.pt=null;try{localStorage.removeItem('att.pt.'+GKEY)}catch(_){}render();return}
   if(a==='ptPick'){const T=ptState(),id=b.dataset.mid;if(!T.groups)return;
     if(!T.pick||T.pick===id){T.pick=T.pick===id?null:id}else{ptSwap(T,T.pick,id);T.pick=null}render();return}
   if(a==='ptTo'){const T=ptState(),id=T.pick;if(!id)return;ptPlace(T,id,+b.dataset.g);T.pick=null;render();return}
@@ -4374,14 +4394,6 @@ document.addEventListener('click',e=>{
     for(const [id,v] of Object.entries(T.pin)){if(v===g)delete T.pin[id];else if(v>g)T.pin[id]=v-1}T.pick=null;render();return}
   if(a==='ptAddG'){const T=ptState();T.groups.push([]);render();return}
   if(a==='ptCopyCur'){const T=ptState();if(!T.groups)return;copyText(ptText({date:T.date,k:T.k,title:T.title,groups:T.groups.filter(g=>g.length).map(g=>({m:g,n:[]}))}),'카톡용 파티 명단을 복사했어요');return}
-  if(a==='ptCopy'){const p=(S.parties||[]).find(x=>x.id===b.dataset.id);if(p)copyText(ptText(p),'카톡용 파티 명단을 복사했어요');return}
-  if(a==='ptSave'){const T=ptState();const groups=(T.groups||[]).filter(g=>g.length);if(!groups.length){toast('파티가 비어 있어요');return}
-    const doc={date:T.date,k:T.k,title:T.title,size:T.size,groups:groups.map(g=>({m:[...g],n:g.map(id=>(S.members.find(m=>m.id===id)||{}).name||'')})),at:Date.now(),by:myName()};
-    const ref=T.editId?S.db.doc('parties/'+T.editId):S.db.collection('parties').doc();
-    guard(async()=>{await ref.set(doc);const ps={...(S.config.partySizes||{}),[T.k]:T.size};if(ptSizeOf(T.k)!==T.size&&S.isOwner)await saveConfig({partySizes:ps}).catch(()=>{});S.pt=null},(T.editId?'파티를 고쳤어요':'파티를 저장했어요 · 문파원도 볼 수 있어요')+(T.bench.length?` (대기 ${T.bench.length}명은 빠졌어요)`:''),{area:'파티',what:T.editId?'파티 수정':'파티 저장',detail:`${T.date} ${cname(T.k)} ${groups.length}파티`});return}
-  if(a==='ptEdit'){const p=(S.parties||[]).find(x=>x.id===b.dataset.id);if(!p)return;S.pt={date:p.date,k:p.k,size:p.size||ptSizeOf(p.k),title:p.title||'',sel:new Set(p.groups.flatMap(g=>g.m)),groups:p.groups.map(g=>[...g.m]),bench:[],pin:{},pick:null,editId:p.id};window.scrollTo({top:0,behavior:'smooth'});render();return}
-  if(a==='ptDel'){S.confirm='pt:'+b.dataset.id;render();return}
-  if(a==='ptDelYes'){const id=b.dataset.id;S.confirm=null;guard(()=>S.db.doc('parties/'+id).delete(),'파티를 지웠어요',{area:'파티',what:'파티 삭제',detail:id});return}
   if(a==='dcOpen'){S.dcOpen=S.dcOpen===b.dataset.id?null:b.dataset.id;render();return}
   if(a==='dcApply'){const e=(S.dcatt||[]).find(x=>x.id===b.dataset.id);if(!e||!can('check'))return;const k=dcContentKey(e.content);if(!k){toast('출석부에 이 콘텐츠가 없어요');return}
     if(isLocked(e.date)){toast('마감된 달이에요. 정산 관리에서 마감을 풀어 주세요');return}
@@ -4761,6 +4773,14 @@ function demoData(){
 }
 
 /* ---------- firebase adapter ---------- */
+/* ---------- 실시간 연결 관리: 화면이 1분 넘게 안 보이면 끊고, 다시 보이면 이어 붙임 (읽기 절약) ---------- */
+const LIVE=new Set();let livePaused=false,liveT=0;
+function fsnap(ref,next,err){const L={ref,next,err,un:null};L.un=livePaused?null:fsnapRaw(ref,next,err);LIVE.add(L);return ()=>{LIVE.delete(L);if(L.un){L.un();L.un=null}}}
+function livePause(){if(livePaused)return;livePaused=true;for(const L of LIVE)if(L.un){L.un();L.un=null}}
+function liveResume(){if(!livePaused)return;livePaused=false;for(const L of LIVE)if(!L.un)L.un=fsnapRaw(L.ref,L.next,L.err)}
+document.addEventListener('visibilitychange',()=>{clearTimeout(liveT);if(document.visibilityState==='hidden')liveT=setTimeout(livePause,60e3);else liveResume()});
+window.addEventListener('pageshow',()=>{if(document.visibilityState!=='hidden')liveResume()});
+if(document.visibilityState==='hidden')liveT=setTimeout(livePause,60e3); // 뒤 탭으로 열린 경우
 function mapErr(e){const c=(e&&e.code)||'';return {code:c==='permission-denied'?'invalid_argument':c==='resource-exhausted'?'quota_exceeded':c==='unavailable'?'unavailable':(c||'unavailable'),message:e&&e.message}}
 const wrapSnap=x=>({id:x.id,exists:x.exists(),data:()=>x.exists()?x.data():undefined});
 function flat(obj,pre,out){out=out||{};for(const k in obj){const v=obj[k];const key=pre?pre+'.'+k:k;
@@ -4788,20 +4808,34 @@ setInterval(()=>{if(S.tab==='home'&&document.visibilityState==='visible'&&!S.nEd
   if(!GKEY){render();return}
   if(!FIREBASE_CONFIG.apiKey||!FIREBASE_CONFIG.projectId){S.setup=true;render();return}
   let app;try{app=initializeApp(FIREBASE_CONFIG)}catch(e){console.error(e);S.err=true;render();return}
-  S.fs=getFirestore(app);S.auth=getAuth(app);S.db=makeDb(S.fs);
+  /* 한 번 읽은 데이터를 브라우저에 저장 → 30분 안에 다시 열면 바뀐 문서만 읽음 (Firebase 읽기 횟수 절약) */
+  try{S.fs=initializeFirestore(app,{localCache:persistentLocalCache({tabManager:persistentMultipleTabManager()})})}catch(e){console.warn('cache off',e);S.fs=getFirestore(app)}
+  S.auth=getAuth(app);S.db=makeDb(S.fs);
   const db=S.db;
   const got={m:false,s:false};const done=()=>{if(got.m&&got.s)S.ready=true;render()};
   const onErr=e=>{console.error(e);S.err=e&&e.code==='quota_exceeded'?'quota':true;render()};
   db.collection('members').onSnapshot(snap=>{S.members=snap.docs.map(d=>({id:d.id,...d.data()}));got.m=true;done()},onErr);
   S.cutoff=addDays(todayStr(),-182).slice(0,7)+'-01';
-  db.collection('sessions').where('date','>=',S.cutoff).orderBy('date','desc').limit(1000).onSnapshot(snap=>{
-    S.sessions=snap.docs.map(d=>normS({id:d.id,...d.data()})).filter(s=>s.date&&s.content);got.s=true;done()},onErr);
-  db.collection('purchases').onSnapshot(snap=>{S.purchases=snap.docs.map(d=>({id:d.id,...d.data()})).filter(p=>p.mid&&p.date);S.buyBlocked=false;render()},e=>{console.warn(e);S.buyBlocked=true;render()});
-  db.collection('parties').onSnapshot(snap=>{S.parties=snap.docs.map(d=>({id:d.id,...d.data()})).filter(x=>x&&Array.isArray(x.groups)).sort((a,b)=>(b.date||'').localeCompare(a.date||'')||(b.at||0)-(a.at||0));render()},e=>{console.warn('parties',e);S.parties=S.parties||[]});
+  /* 최근 6개월 중 앞쪽의 '마감 + 요약 있음' 달은 요약 1건으로 읽고, 그 뒤 달부터만 회차를 실시간으로 읽음 */
+  S.liveFrom=null;S.sumSess=[];S.liveSess=[];let unSess=null,planKey=null;
+  const setSess=()=>{const lf=S.liveFrom||S.cutoff;S.sessions=S.liveSess.concat(S.sumSess.filter(s=>s.date<lf)).sort((a,b)=>b.date.localeCompare(a.date))};
+  const subSess=from=>{if(unSess)unSess();S.liveFrom=from;unSess=db.collection('sessions').where('date','>=',from).orderBy('date','desc').limit(1000).onSnapshot(snap=>{
+    S.liveSess=snap.docs.map(d=>normS({id:d.id,...d.data()})).filter(s=>s.date&&s.content);setSess();got.s=true;done()},onErr)};
+  const nextMon=m=>{const [y,mo]=m.split('-').map(Number);return mo===12?`${y+1}-01`:`${y}-${String(mo+1).padStart(2,'0')}`};
+  S.planSess=async()=>{const lk=S.locks||{},cur=todayStr().slice(0,7);let m=S.cutoff.slice(0,7),from=S.cutoff;const sum=[];
+    const key=Object.keys(lk).filter(x=>x>=m).sort().join();if(key===planKey&&unSess)return;planKey=key;
+    try{while(m<cur&&lk[m]){const d=await db.doc('summaries/'+m).get();const x=d.exists?d.data():null;if(!x||!Array.isArray(x.sessions))break;
+      for(const s of x.sessions)if(s&&s.id&&s.date&&s.content&&s.date.slice(0,7)===m)sum.push(normS({...s,_sum:1}));m=nextMon(m);from=m+'-01'}}
+    catch(e){console.warn('summary plan',e);from=S.cutoff;sum.length=0}
+    S.sumSess=sum;if(from!==S.liveFrom||!unSess)subSess(from);else{setSess();render()}};
+  setTimeout(()=>{if(!unSess)subSess(S.cutoff)},4000); // 마감 정보를 못 받으면 예전처럼
+  /* 구매 기록은 구매 포인트 기능이 켜졌을 때만 읽음 */
+  let unPur=null;S.subPur=()=>{const on=feat('buy');if(on&&!unPur)unPur=db.collection('purchases').onSnapshot(snap=>{S.purchases=snap.docs.map(d=>({id:d.id,...d.data()})).filter(p=>p.mid&&p.date);S.buyBlocked=false;S.purGot=true;render()},e=>{console.warn(e);S.buyBlocked=true;render()});
+    else if(!on&&unPur){unPur();unPur=null;S.purGot=false}};
   db.collection('notices').onSnapshot(snap=>{S.notices=snap.docs.map(d=>({id:d.id,...d.data()})).filter(n=>n&&(n.title||n.body));S.noticeBlocked=false;render()},e=>{console.warn(e);S.noticeBlocked=true;render()});
-  db.collection('locks').onSnapshot(snap=>{S.locks=Object.fromEntries(snap.docs.map(d=>[d.id,d.data()]));render()},()=>{});
+  db.collection('locks').onSnapshot(snap=>{S.locks=Object.fromEntries(snap.docs.map(d=>[d.id,d.data()]));S.planSess();render()},()=>{S.planSess()});
   db.doc('pub/settle').onSnapshot(snap=>{S.pub=snap.exists?snap.data():null;S.pubGot=true;render();schedulePub()},e=>{S.pubGot=false;S.pubErr='읽기 실패 · '+((e&&e.code)||'')+(e&&e.message?' · '+String(e.message).slice(0,120):'');render()});
-  db.doc('config/main').onSnapshot(snap=>{if(snap.exists)S.config=Object.assign({...CFG0},snap.data());render()},()=>{});
+  db.doc('config/main').onSnapshot(snap=>{if(snap.exists)S.config=Object.assign({...CFG0},snap.data());S.subPur();render()},()=>{S.subPur()});
   let unAdmins=null,unWarn=null,unNotes=null,unRw=null,unLogs=null,unDc=null,unDcm=null;
   onAuthStateChanged(S.auth,async u=>{
     S.authKnown=false;
@@ -4818,7 +4852,8 @@ setInterval(()=>{if(S.tab==='home'&&document.visibilityState==='visible'&&!S.nEd
         unRw=fsnap(fcol(S.fs,'rewards'),x=>{const all=x.docs.map(d=>({id:d.id,...d.data()}));S.rewards=all.filter(r=>r.kind!=='vin'&&r.kind!=='vout');S.ledger=all.filter(r=>r.kind==='vin'||r.kind==='vout');S.rwGot=true;render();schedulePub()},blk);
         unDc=fsnap(query(fcol(S.fs,'dcatt'),fOrder('openedAt','desc'),fLimit(20)),x=>{S.dcatt=x.docs.map(d=>({id:d.id,...d.data()}));render()},e=>{console.warn('dcatt',e)});
         unDcm=fsnap(fcol(S.fs,'dcmap'),x=>{S.dcmap=Object.fromEntries(x.docs.map(d=>[d.id,(d.data()||{}).mid]));render()},e=>{console.warn('dcmap',e)});
-        unLogs=fsnap(query(fcol(S.fs,'logs'),fOrder('at','desc'),fLimit(300)),x=>{S.logs=x.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.at||0)-(a.at||0));render()},e=>{console.warn(e);S.logBlocked=true;render()})}
+        /* 최근 20건만 실시간 (탭별 '마지막 수정' 표시용) · 기간별 변경 기록은 그 화면을 열 때 따로 불러옴 */
+        unLogs=fsnap(query(fcol(S.fs,'logs'),fOrder('at','desc'),fLimit(20)),x=>{S.logs=x.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.at||0)-(a.at||0));render()},e=>{console.warn(e);S.logBlocked=true;render()})}
     }
     S.authKnown=true;render();if(S.canWrite)setTimeout(sumBackfill,1500);
   });
