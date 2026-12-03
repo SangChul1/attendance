@@ -1568,6 +1568,11 @@ nav.tabs.mnav .ti,#opsPop .ti{display:inline-flex}nav.tabs.mnav button .ti{margi
 #opsPop button{display:flex;align-items:center;gap:8px;padding:11px 12px;border:0;background:none;border-radius:8px;text-align:left;font-weight:600;color:var(--ink);min-height:44px}
 #opsPop button[aria-current="true"]{background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--accent)}
 #opsPop .ti svg{width:18px;height:18px}
+
+.nsym{display:flex;flex-wrap:wrap;gap:4px;padding:8px;border:1px solid var(--line);border-radius:10px;background:var(--sunken);max-height:140px;overflow:auto}
+.nsym[hidden]{display:none}
+.nsym button{min-width:36px;min-height:36px;padding:2px 6px;border:1px solid var(--line);border-radius:8px;background:var(--surface);font-size:17px;line-height:1;cursor:pointer}
+.nsym button:hover{border-color:var(--accent)}
 </style>
 </head>
 <body>
@@ -1779,6 +1784,9 @@ const pct=v=>v==null?'–':Math.round(v*100)+'%';
 function hm(ms){const d=new Date(ms);return (d.getMonth()+1)+'/'+d.getDate()+' '+pad(d.getHours())+':'+pad(d.getMinutes())}
 const validMark=v=>v==='O'||v==='A'||v==='X';
 
+/* 받침에 맞는 조사: josa('요신·결계','은/는') → '요신·결계는' */
+function josa(w,pair){w=String(w||'');const [a,b]=pair.split('/');const c=w.replace(/[\s)\]>」』】'"]+$/,'').slice(-1).charCodeAt(0);
+  if(c>=0xAC00&&c<=0xD7A3){const j=(c-0xAC00)%28;if(pair==='으로/로')return w+(j&&j!==8?a:b);return w+(j?a:b)}return w+(/[0-9LMNRlmnr]$/.test(w)?a:b)}
 function toast(msg){const t=$('#toast');t.textContent=msg;t.hidden=false;clearTimeout(toast._t);toast._t=setTimeout(()=>t.hidden=true,2600)}
 function setSync(){const el=$('#sync');
   const [cls,txt]=S.setup?['err','설정 필요']:S.err?['err','저장소에 연결할 수 없어요']:S.ready?['on',S.canWrite?'실시간 저장 중':'보기 전용']:['','저장소 연결 중'];
@@ -2113,6 +2121,11 @@ function noticeList(kind,arch){const N=S.config.notice&&typeof S.config.notice==
   let L=S.notices.slice();if(kind)L=L.filter(n=>nKindOf(n)===kind);if(arch!==undefined)L=L.filter(n=>!!n.arch===!!arch);if(!arch&&(!kind||kind==='rule')&&!S.notices.some(n=>nKindOf(n)==='rule')&&N.text)L.push({id:'legacy',title:'문파 공지',body:N.text,pinned:true,at:N.at||0,by:N.by||'',legacy:true});
   L.sort((a,b)=>(b.pinned?1:0)-(a.pinned?1:0)||(b.at||0)-(a.at||0));return L}
 function ntime(ms){const d=new Date(ms),k=new Date(ms+9*3600e3).toISOString();return mdd(k.slice(0,10))+' '+k.slice(11,16)}
+/* 공지 특수문자: 누르면 커서 자리에 들어감 (한자 키 대신) */
+const NSYM=['★','☆','♥','♡','◆','◇','■','□','●','○','▶','▷','◀','▲','▼','※','✔','✖','→','←','↑','↓','·','…','━','【','】','「','」','『','』','〈','〉','①','②','③','④','⑤','📢','📌','⚠️','✅','❗','🎁','💰','🏆','⚔️','🛡','🔥','🎉'];
+function nSymIns(c){const ta=$('#nBody');if(!ta)return;const a=ta.selectionStart??ta.value.length,z=ta.selectionEnd??a;
+  if(ta.value.length-(z-a)+c.length>2000){toast('2000자를 넘어요');return}
+  ta.setRangeText(c,a,z,'end');ta.focus();ta.dispatchEvent(new Event('input',{bubbles:true}))}
 function nStrike(){const ta=$('#nBody');if(!ta)return;let a=ta.selectionStart,z=ta.selectionEnd,v=ta.value;
   if(a===z){toast('지울 부분을 먼저 드래그해 주세요');ta.focus();return}
   while(a<z&&/[\s~]/.test(v[a]))a++;while(z>a&&/[\s~]/.test(v[z-1]))z--;
@@ -2166,8 +2179,9 @@ function noticeForm(n,kind){const K=NK[n?nKindOf(n):kind||'notice'];
   return `<div class="overlay nv-ov ned-ov"><div class="panel nv ned" role="dialog" aria-modal="true" aria-label="${n?K.one+' 수정':'새 '+K.one}">
     <div class="ned-h"><b>${n?K.one+' 수정':'새 '+K.one}</b><button class="nv-x ned-x" data-action="nCancel" aria-label="닫기">✕</button></div>
     <div class="ned-b nform">
-    <input type="text" id="nTitle" data-keep="0" maxlength="60" placeholder="제목 (예: 이번 주 요신 토요일 진행)" value="${esc(n&&n.title||'')}">
-    <div class="ned-tools"><button class="btn small" data-action="nStrike" title="드래그한 부분을 흐리게 + 가로줄 (Ctrl+D). 표시된 곳을 다시 고르고 누르면 풀려요"><del>삭제 표시</del></button><button class="btn small" data-action="nImgPick" title="사진을 넣을 자리에 커서를 두고 누르세요 (최대 ${NIMG_MAX}장)">🖼 사진 넣기</button><input type="file" id="nImgIn" accept="image/*" multiple hidden><span class="hint">고칠 부분을 드래그하고 [삭제 표시] · Ctrl+D / 커서 자리에 [사진] 들어가요</span></div>
+    <input type="text" id="nTitle" data-keep="0" maxlength="60" placeholder="제목 (예: 이번 주 일정 안내)" value="${esc(n&&n.title||'')}">
+    <div class="ned-tools"><button class="btn small" data-action="nStrike" title="드래그한 부분을 흐리게 + 가로줄 (Ctrl+D). 표시된 곳을 다시 고르고 누르면 풀려요"><del>삭제 표시</del></button><button class="btn small" data-action="nImgPick" title="사진을 넣을 자리에 커서를 두고 누르세요 (최대 ${NIMG_MAX}장)">🖼 사진 넣기</button><input type="file" id="nImgIn" accept="image/*" multiple hidden><button class="btn small" data-action="nSymT" aria-expanded="false" aria-controls="nSym" title="★ ※ ▶ 같은 특수문자 넣기">★ 특수문자</button><span class="hint">고칠 부분을 드래그하고 [삭제 표시] · Ctrl+D / 커서 자리에 [사진] 들어가요</span></div>
+    <div id="nSym" class="nsym" hidden>${NSYM.map(c=>`<button type="button" data-action="nSym" data-c="${c}" aria-label="${c} 넣기">${c}</button>`).join('')}</div>
     <textarea id="nBody" data-keep="0" maxlength="2000" rows="9" placeholder="내용">${esc(n&&n.body||'')}</textarea>
     <div class="ned-pv"><div class="hint">미리보기</div><div class="notice-body" id="nPrev">${nFmt(n&&n.body||'',nImgMap(n),S.nEditImg&&S.nEditImg.draft)||'<span class="hint">내용을 적으면 여기에 보여요</span>'}</div></div>
     <label class="chk"><input type="checkbox" id="nPin" data-keep="0"${n&&n.pinned?' checked':''}> <span class="nmust">필독</span> 표시 (목록 맨 위로 올라가요 · 최대 ${NMUST}개)</label>
@@ -2249,7 +2263,7 @@ function renderWeekPop(){
       <div class="wk-nav"><button class="wkn" data-action="wkPopGo" data-d="-1"${off<=-8?' disabled':''} aria-label="지난주">◀</button><button class="wkn now" data-action="wkPopGo" data-d="0"${off===0?' disabled':''}>이번 주</button><button class="wkn" data-action="wkPopGo" data-d="1"${off>=2?' disabled':''} aria-label="다음 주">▶</button></div>
       <button class="nv-x" data-action="wkPopClose" aria-label="닫기">✕</button></div>
     <div class="nv-body wt">${rows}</div>
-    <div class="nv-f"><span class="hint">요신·결계처럼 '금·토 중 하루'인 콘텐츠는 둘 중 하루만 진행해요${S.canWrite?' · 회차를 누르면 출석 체크로 열려요':''}</span><span class="grow"></span>${feat('weekly')?'<button class="btn small" data-action="wkCopy">카톡용 요약 복사</button>':''}${S.canWrite?'<button class="btn small primary" data-action="wkPopCheck">출석 체크로</button>':''}<button class="btn small" data-action="wkPopClose">닫기</button></div></div></div>`;
+    <div class="nv-f"><span class="hint">${activeContents().some(c=>c.weekly&&c.days.length>1)?'요일이 여러 개인 콘텐츠는 그중 하루만 진행해요':'정규 회차는 콘텐츠마다 한 주에 한 번이에요'}${S.canWrite?' · 회차를 누르면 출석 체크로 열려요':''}</span><span class="grow"></span>${feat('weekly')?'<button class="btn small" data-action="wkCopy">카톡용 요약 복사</button>':''}${S.canWrite?'<button class="btn small primary" data-action="wkPopCheck">출석 체크로</button>':''}<button class="btn small" data-action="wkPopClose">닫기</button></div></div></div>`;
 }
 function careList(){
   const gd=gameDay(),act=activeMembers(S.members),sk=streakMin(),W=warnCfg(),th=W.rate/100;const ms=monthStats(gd.slice(0,7));const mr=new Map(ms.rows.map(r=>[r.m.id,r]));
@@ -2398,6 +2412,7 @@ function renderParty(){if(!S.ready)return loading;
 document.addEventListener('click',e=>{const sm=e.target.closest&&e.target.closest('[data-ptsel] > summary');if(!sm)return;e.preventDefault();if(!ptState().groups)return;S.ptSelOpen=!S.ptSelOpen;render()},true);
 document.addEventListener('click',e=>{if(!S.opsOpen)return;if(e.target.closest&&e.target.closest('#opsPop,[data-action=opsMenu]'))return;S.opsOpen=false;renderNav()},true);
 let navRT=0;window.addEventListener('resize',()=>{clearTimeout(navRT);navRT=setTimeout(()=>{S.opsOpen=false;renderNav()},150)});
+document.addEventListener('mousedown',e=>{if(e.target.closest&&e.target.closest('[data-action=nSym]'))e.preventDefault()});
 let ptDragId=null;
 document.addEventListener('dragstart',e=>{const c=e.target.closest&&e.target.closest('.ptm[draggable]');if(!c)return;ptDragId=c.dataset.mid;try{e.dataTransfer.setData('text/plain',ptDragId);e.dataTransfer.effectAllowed='move'}catch(x){}c.classList.add('dragging')});
 document.addEventListener('dragend',e=>{ptDragId=null;document.querySelectorAll('.ptm.dragging,.ptdrop.dragover').forEach(x=>x.classList.remove('dragging','dragover'))});
@@ -2437,7 +2452,8 @@ function renderCheck(){
     ${uncP}</div>
     <div class="col sheet-col" id="sheetCol"${msA(cc,'sheet')}>${renderSheet(members)}</div></div></div>`;
 }
-function xContents(){const ex=extraCfg().content;return activeContents().filter(c=>c.k===ex||(c.weekly&&c.days.length>1))}
+/* 다른 날 회차: 일정에 없는 날에도 모든 콘텐츠를 만들 수 있게 (정규는 한 주 한 번 규칙은 그대로) */
+function xContents(){return activeContents()}
 function weekMon(d){return addDays(d,-((dow(d)+6)%7))}
 function sameWeekReg(date,k,exceptId){const ws=weekMon(date),we=addDays(ws,6);return allSessions().find(x=>x.id!==exceptId&&x.content===k&&!x.extra&&x.date>=ws&&x.date<=we)||null}
 function weekSlots(ws){
@@ -2469,14 +2485,14 @@ function renderWeek(members){
     return `<div class="wkcol${dt===t?' today':''}${chips?'':' none'}"><div class="wk-d"><b>${DAYS[dow(dt)]}</b><span class="num">${md(dt)}</span>${dt===t?'<span class="tag">오늘</span>':''}</div>
       ${chips||'<span class="hint">–</span>'}</div>`}).join('');
   const pend=S.wkOff?[]:todayItems().filter(it=>!findSession(t,it.k,it.extra)&&!(!it.extra&&(weeklyDone(it.k)||sameWeekReg(t,it.k))));
-  const exC=CMAP[extraCfg().content];
+  const exC=xContents().length>0;
   return `<div class="panel tint-a">${slotAskBar()}
     <div class="spread"><div class="row" style="gap:8px 10px"><h2>주간 일정</h2><span class="row" style="gap:6px;flex-wrap:nowrap"><button class="btn small" data-action="wk" data-d="1"${S.wkOff>=25?' disabled':''} aria-label="지난주">◀</button><span class="hint num">${md(ws)}(월) ~ ${md(we)}(일)</span><button class="btn small" data-action="wk" data-d="-1"${S.wkOff<=-8?' disabled':''} aria-label="다음 주">▶</button></span>${S.wkOff?'<button class="btn small" data-action="wk" data-d="0">이번 주</button>':''}</div>
       <div class="row">${pend.length>1&&!isLocked(t)?`<button class="btn small primary" data-action="quickAll">오늘 회차 ${pend.length}개 한 번에 만들기</button>`:''}${exC?`<button class="btn small${S.xOpen?' primary':''}" data-action="xOpen" aria-pressed="${!!S.xOpen}">＋ 다른 날 회차 만들기</button>`:''}</div></div>
     ${t!==todayStr()&&!S.wkOff?'<p class="hint">새벽 5시 전이라 어제를 오늘로 보고 있어요.</p>':''}
-    ${S.xOpen&&exC?`<div class="xform">${feat('extra')?'<select id="xType" aria-label="회차 유형"><option value="1">추가 진행</option><option value="0">정규 (고정)</option></select>':''}<select id="xCont" aria-label="추가 진행 콘텐츠">${xContents().map(c=>`<option value="${c.k}"${c.k===extraCfg().content?' selected':''}>${esc(c.name)}</option>`).join('')}</select><input type="date" id="xDate" value="${t}" aria-label="추가 진행 날짜"><button class="btn small primary" data-action="xCreate">만들기</button><button class="btn small" data-action="xOpen">닫기</button><span class="hint">일정에 없는 날 회차를 만들 때 써요.${feat('extra')?' 추가 진행은 불참해도 패널티가 없고 참여하면 포인트만 붙어요':''}</span></div>`:''}
+    ${S.xOpen&&exC?`<div class="xform">${feat('extra')?'<select id="xType" aria-label="회차 유형"><option value="1">추가 진행</option><option value="0">정규 (고정)</option></select>':''}<select id="xCont" aria-label="콘텐츠">${xContents().map(c=>`<option value="${c.k}"${c.k===extraCfg().content?' selected':''}>${esc(c.name)}</option>`).join('')}</select><input type="date" id="xDate" value="${t}" aria-label="날짜"><button class="btn small primary" data-action="xCreate">만들기</button><button class="btn small" data-action="xOpen">닫기</button><span class="hint">일정에 없는 날 회차를 만들 때 써요.${feat('extra')?' 추가 진행은 불참해도 패널티가 없고 참여하면 포인트만 붙어요':''}</span></div>`:''}
     <div class="wkgrid">${rows}</div>
-    <details><summary class="hint" style="cursor:pointer">주간 일정 도움말</summary>${notes(['점선 칸(＋)을 누르면 회차가 만들어지고 바로 체크 화면이 열려요. <b>✓</b> 칸은 이미 만든 회차예요','앞으로의 날짜도 <b>미리 만들 수 있어요</b>. 진행 전 회차는 출석률·개근·포인트에 들어가지 않고, 그날이 지나면 들어가요. 미리 사전공지를 체크해 둘 수도 있어요','<b>정규 회차는 콘텐츠마다 한 주(월~일)에 한 번</b>이에요. 요신·결계는 금·토 중 진행할 날 칸을 누르면 다른 칸이 사라져요',feat('extra')&&'<b>추가</b> 칸은 추가 진행 회차예요. 출석률에 안 들어가고 보너스 포인트만 붙어요. 요일은 관리 → 설정 · 콘텐츠에서 바꿔요','◀ ▶로 주를 옮겨요. 누가 만들고 지웠는지는 관리 → 변경 기록에 남아요'])}</details></div>`;
+    <details><summary class="hint" style="cursor:pointer">주간 일정 도움말</summary>${notes(['점선 칸(＋)을 누르면 회차가 만들어지고 바로 체크 화면이 열려요. <b>✓</b> 칸은 이미 만든 회차예요','앞으로의 날짜도 <b>미리 만들 수 있어요</b>. 진행 전 회차는 출석률·개근·포인트에 들어가지 않고, 그날이 지나면 들어가요. 미리 사전공지를 체크해 둘 수도 있어요','<b>정규 회차는 콘텐츠마다 한 주(월~일)에 한 번</b>이에요. 요일이 여러 개인 콘텐츠는 진행할 날 칸을 누르면 같은 주의 다른 칸이 사라져요',feat('extra')&&'<b>추가</b> 칸은 추가 진행 회차예요. 출석률에 안 들어가고 보너스 포인트만 붙어요. 요일은 관리 → 설정 · 콘텐츠에서 바꿔요','◀ ▶로 주를 옮겨요. 누가 만들고 지웠는지는 관리 → 변경 기록에 남아요'])}</details></div>`;
 }
 function findSession(date,k,extra){return S.sessions.find(s=>s.date===date&&s.content===k&&!!s.extra===!!extra)}
 
@@ -2525,7 +2541,7 @@ function renderSheet(members){
       <div class="row full"><button class="btn primary" data-action="saveEdit" data-sid="${s.id}">저장</button><button class="btn" data-action="cancelEdit">취소</button></div></div>`:'';
   const meta=[s.createdBy?`만든 사람 ${esc(nameOf(s.createdBy))}`:'',s.updatedAt?`마지막 수정 ${s.updatedBy?esc(nameOf(s.updatedBy))+' · ':''}${hm(s.updatedAt)}`:''].filter(Boolean).join(' · ');
   return `<div class="panel">
-    <div class="spread"><div class="row"><span class="chip" ${ck(s.content)}>${esc(c?.name||s.content)}</span>${s.extra?'<span class="tag extra">추가 진행</span>':isPO(s)?`<span class="tag extra" title="참여하면 +${pts(s.content)}점 · 출석률·경고에는 안 들어가요">점수만 +${pts(s.content)}</span>`:typeAsk(s.content)?'<span class="tag">정규</span>':''}${s.rank?`<span class="tag rank">${esc(s.rank)}</span>`:''}${canE&&typeAsk(s.content)?(S.confirm==='st:'+s.id?`<button class="btn small primary" data-action="sTypeYes" data-sid="${s.id}">${s.extra?'정규로':'추가 진행으로'} 바꾸기</button><button class="btn small" data-action="cancel">취소</button>`:`<button class="btn small" data-action="sTypeAsk" data-sid="${s.id}" title="이 회차를 ${s.extra?'정규(출석률·경고에 들어감)':'추가 진행(불참해도 패널티 없음)'}로 바꿔요">⇄ ${s.extra?'정규로':'추가 진행으로'}</button>`):''}</div>
+    <div class="spread"><div class="row"><span class="chip" ${ck(s.content)}>${esc(c?.name||s.content)}</span>${s.extra?'<span class="tag extra">추가 진행</span>':isPO(s)?`<span class="tag extra" title="참여하면 +${pts(s.content)}점 · 출석률·경고에는 안 들어가요">점수만 +${pts(s.content)}</span>`:typeAsk(s.content)?'<span class="tag">정규</span>':''}${s.rank?`<span class="tag rank">${esc(s.rank)}</span>`:''}${canE&&typeAsk(s.content)?(S.confirm==='st:'+s.id?`<button class="btn small primary" data-action="sTypeYes" data-sid="${s.id}">${s.extra?'정규로':'추가 진행으로'} 바꾸기</button><button class="btn small" data-action="cancel">취소</button>`:`<button class="btn small" data-action="sTypeAsk" data-sid="${s.id}" title="이 회차를 ${s.extra?'정규(출석률·경고에 들어감)로':'추가 진행(불참해도 패널티 없음)으로'} 바꿔요">⇄ ${s.extra?'정규로':'추가 진행으로'}</button>`):''}</div>
       <span class="hint num">${s.date.replace(/-/g,'.')} (${DAYS[dow(s.date)]})</span></div>
     ${!editing&&(s.content===extraCfg().content||rkM(s.content)||s.rank)&&s.date<=gameDay()?`<div class="rk-in"><b>🏆 랭킹 결과</b>${canE?`${rkC(s.content)?rkInputs('rk-'+s.id,s):rkM(s.content)?rk1Input('rk-'+s.id,s):`<input type="text" id="rkIn-${s.id}" data-keep="0" maxlength="30" placeholder="예: 3위" value="${esc(s.rank||'')}">`}<button class="btn small primary" data-action="rkSave" data-sid="${s.id}">${s.rank?'고치기':'저장'}</button>`:`<span>${s.rank?esc(s.rank):'<span class="hint">아직 안 적었어요</span>'}</span>`}<span class="hint">${rkC(s.content)?'아는 쪽만 숫자로 적어도 돼요 · 통계 → 랭크 추이에 그려져요':rkM(s.content)?'숫자만 적으면 돼요 · 통계 → 랭크 추이에 그려져요':'"3위"처럼 적으면 통계 → 랭크 추이에 그려져요'}</span></div>`:''}
     ${edit||(s.note?`<div class="notebox">${esc(s.note)}</div>`:'')}
@@ -3197,7 +3213,7 @@ function renderGuildAdmins(){
   const conn=keys.filter(k=>k!==GKEY).map(k=>{const P=S.peers[k];
     if(!P||!P.known)return `<span class="ga-cn"><b>${esc(GUILDS[k].name)}</b> 연결 중…</span>`;
     if(!P.user)return `<span class="ga-cn"><b>${esc(GUILDS[k].name)}</b> 연결 안 됨 <button class="btn small" data-action="peerLogin" data-g="${k}">로그인해서 연결</button></span>`;
-    if(!P.owner)return `<span class="ga-cn"><b>${esc(GUILDS[k].name)}</b> <span class="ga-warn">${esc(P.user.email||'')}는 admin 계정이 아니에요</span> <button class="btn small" data-action="peerLogin" data-g="${k}">다른 계정</button></span>`;
+    if(!P.owner)return `<span class="ga-cn"><b>${esc(GUILDS[k].name)}</b> <span class="ga-warn">${esc(P.user.email||'')} 계정은 admin이 아니에요</span> <button class="btn small" data-action="peerLogin" data-g="${k}">다른 계정</button></span>`;
     return `<span class="ga-cn ok"><b>${esc(GUILDS[k].name)}</b> 연결됨</span>`}).join('');
   // 목록
   const list=rows.map(([em,nk])=>{const tags=keys.map(k=>{const L=lists[k];if(!L)return '';const A=L.find(a=>a.id===em);if(!A)return '';const pm=permsOf(A)||allPerms(),n=PERMS.filter(([p])=>pm[p]).length;
@@ -4240,7 +4256,7 @@ async function createSession(date,content,extra){
   const ex=findAny(date,content,extra);
   if(!ex&&isLocked(date)){toast(`${monLabel(date.slice(0,7))}은 마감돼서 회차를 만들 수 없어요`);return}
   if(ex){S.openSid=ex.id;S.editSid=null;render();scrollSheet();return}
-  if(!extra){const w=sameWeekReg(date,content);if(w){toast(`${CMAP[content]?.name||content}은 이번 주 ${mdd(w.date)}에 이미 있어요. 정규 회차는 한 주에 한 번이에요`);S.openSid=w.id;S.editSid=null;render();scrollSheet();return}}
+  if(!extra){const w=sameWeekReg(date,content);if(w){toast(`${josa(CMAP[content]?.name||content,'은/는')} 이번 주 ${mdd(w.date)}에 이미 있어요. 정규 회차는 한 주에 한 번이에요`);S.openSid=w.id;S.editSid=null;render();scrollSheet();return}}
   await guard(async()=>{const id=await createSess(date,content,extra);S.openSid=id;S.editSid=null;render();scrollSheet()});
 }
 function scrollSheet(){if(innerWidth<820)$('#sheetCol')?.scrollIntoView({behavior:'smooth',block:'start'})}
@@ -4303,6 +4319,8 @@ document.addEventListener('click',e=>{
   if(a==='nKind'){S.nArch=false;S.nKind=b.dataset.k;S.nPage=0;S.nDel=null;render();return}
   if(a==='nCancel'){S.nEdit=null;S.nEditImg=null;render();return}
   if(a==='nStrike'){nStrike();return}
+  if(a==='nSymT'){const p=$('#nSym');if(p){p.hidden=!p.hidden;b.setAttribute('aria-expanded',String(!p.hidden))}return}
+  if(a==='nSym'){nSymIns(b.dataset.c);return}
   if(a==='nImgPick'){const used=nImgUsed();if(used>=NIMG_MAX){toast(`사진은 공지 하나에 ${NIMG_MAX}장까지예요`);return}$('#nImgIn')?.click();return}
   if(a==='nImgBig'){const im=b.querySelector('img');if(im){S.nBig=im.src;nBigShow()}return}
   if(a==='nBigClose'){S.nBig=null;nBigShow();return}
@@ -4515,7 +4533,7 @@ document.addEventListener('click',e=>{
   if(a==='roleMove'){const i=+b.dataset.i,j=i+(+b.dataset.d);if(j<0||j>=ROLES.length)return;const list=[...ROLES];[list[i],list[j]]=[list[j],list[i]];saveRoles(list,{},null,{area:'직위',what:'직위 순서 변경',detail:list.join(' > ')});return}
   if(a==='askRoleDel'){S.confirm='role:'+b.dataset.i;render();return}
   if(a==='roleDel'){const i=+b.dataset.i;S.confirm=null;if(ROLES.length<=1)return;const gone=ROLES[i];const list=ROLES.filter((_,k)=>k!==i);const to=list[list.length-1];
-    const moves={};S.members.forEach(m=>{if(m.role===gone)moves[m.id]=to});saveRoles(list,moves,`${gone} 직위를 지웠어요`+(Object.keys(moves).length?` (${Object.keys(moves).length}명은 ${to}로 바뀜)`:''),{area:'직위',what:'직위 삭제',detail:gone});return}
+    const moves={};S.members.forEach(m=>{if(m.role===gone)moves[m.id]=to});saveRoles(list,moves,`${gone} 직위를 지웠어요`+(Object.keys(moves).length?` (${Object.keys(moves).length}명은 ${josa(to,'으로/로')} 바뀜)`:''),{area:'직위',what:'직위 삭제',detail:gone});return}
   if(a==='gotoPayLog'){S.rf={mon:b.dataset.mon||'all',kind:'all',q:'',unpaid:false};S.tab='pay';S.sview='log';remember('tab','pay');S.confirm=null;S.selMode=false;S.sel=new Set();render();window.scrollTo({top:0});return}
   if(a==='payLogCsv'){payLogCsv();return}
   if(a==='lpMode'){S.lp={mode:b.dataset.m,off:0};render();return}
@@ -4734,10 +4752,10 @@ document.addEventListener('keydown',e=>{
   if(e.key==='Enter'&&e.target.id&&/^rk-.+[YG]$/.test(e.target.id)&&!e.isComposing){e.preventDefault();document.querySelector(`[data-action="rkSave"][data-sid="${e.target.id.slice(3,-1)}"]`)?.click();return}
   if(e.key==='Enter'&&e.target.id&&e.target.id.startsWith('rkIn-')&&!e.isComposing){e.preventDefault();document.querySelector(`[data-action="rkSave"][data-sid="${e.target.id.slice(5)}"]`)?.click()}
   if(e.key==='Enter'&&e.target.dataset&&e.target.dataset.action==='pwIn'&&!e.isComposing){e.preventDefault();const i=+e.target.dataset.i;const nx=document.querySelector(`[data-action="pwIn"][data-i="${i+1}"]`);e.target.blur();if(nx){nx.focus();nx.select&&nx.select()}}
-  if(e.key==='Enter'&&e.target.dataset&&(e.target.dataset.action==='rename'||e.target.dataset.action==='roleRename'))e.target.blur();
-  if(e.key==='Enter'&&e.target.id==='lfQ'){e.preventDefault();$('[data-action="lfGo"]')?.click()}
+  if(e.key==='Enter'&&!e.isComposing&&e.target.dataset&&(e.target.dataset.action==='rename'||e.target.dataset.action==='roleRename'))e.target.blur();
+  if(e.key==='Enter'&&e.target.id==='lfQ'&&!e.isComposing){e.preventDefault();$('[data-action="lfGo"]')?.click()}
   if(e.key==='Enter'&&e.target.id==='meQ'&&!e.isComposing){const bs=document.querySelectorAll('[data-action="mePickBtn"]');if(bs.length===1){e.preventDefault();bs[0].click()}}
-  if(e.key==='Enter'&&e.target.id==='roleNew'){e.preventDefault();$('[data-action="roleAdd"]')?.click()}
+  if(e.key==='Enter'&&e.target.id==='roleNew'&&!e.isComposing){e.preventDefault();$('[data-action="roleAdd"]')?.click()}
   if(e.key==='Escape'&&!$('#copybox').hidden)$('#copybox').hidden=true;
   else if(e.key==='Escape'&&S.rfSug){S.rfSug=false;render()}
   else if(e.key==='Escape'&&S.gPick){S.gPick=false;render()}
