@@ -2683,7 +2683,15 @@ function skillGroups(act,link){const ttl=`【${GUILD.name} 문파】 주력 도�
 const pwViewBar=adm=>`<div class="seg pwv" role="tablist"><button role="tab" data-action="pwView" data-k="p" aria-selected="${S.pwView!=='s'&&!(adm&&S.pwView==='g')}">사람별</button><button role="tab" data-action="pwView" data-k="s" aria-selected="${S.pwView==='s'}">도술별</button>${adm?`<button role="tab" data-action="pwView" data-k="g" aria-selected="${S.pwView==='g'}">상승 추이</button>`:''}</div>`;
 /* 전투력 기록: members.pwh=[{d,v}] (하루 1개, 최근 PWH_MAX개). 예전 값(power/powerAt)만 있으면 그걸 첫 기록으로 봐요 */
 const PWH_MAX=40;
-function pwHist(m){const L=(Array.isArray(m.pwh)?m.pwh:[]).filter(x=>x&&/^\d{4}-\d{2}-\d{2}$/.test(x.d)&&typeof x.v==='number'&&x.v>0).map(x=>({d:x.d,v:x.v}));
+/* 기록 원본은 운영진만 읽는 pwh/{문파원id} = {L:[{d,v}]}. members.pwh는 예전 버전에서 쓴 값 (다음 저장 때 옮기고 지움) */
+function pwRaw(m){const x=S.pwh&&S.pwh[m.id];return Array.isArray(x)?x:Array.isArray(m.pwh)?m.pwh:[]}
+function pwhWrites(m,L,upd){upd=upd||{};if(m.pwh!==undefined&&m.pwh!==null)upd.pwh=null;
+  return async()=>{if(Object.keys(upd).length)await S.db.doc('members/'+m.id).update(upd);await S.db.doc('pwh/'+m.id).set({L,at:Date.now()})}}
+/* 예전 버전이 문파원 문서(공개)에 넣은 기록 → 운영진 전용 pwh로 한 번 옮기고 지움 */
+let pwhMigDone=false;
+async function pwhMigrate(){if(pwhMigDone||!S.pwhGot||!can('members')||S.demo||!S.members.length)return;pwhMigDone=true;
+  const L=S.members.filter(m=>Array.isArray(m.pwh));for(const m of L){try{await pwhWrites(m,pwHist(m).slice(-PWH_MAX))()}catch(e){console.warn('pwh mig',e);pwhMigDone=false;return}}}
+function pwHist(m){const L=pwRaw(m).filter(x=>x&&/^\d{4}-\d{2}-\d{2}$/.test(x.d)&&typeof x.v==='number'&&x.v>0).map(x=>({d:x.d,v:x.v}));
   if(powOf(m)&&m.powerAt&&!L.some(x=>x.d===m.powerAt))L.push({d:m.powerAt,v:powOf(m)});
   return L.sort((a,b)=>a.d<b.d?-1:a.d>b.d?1:0)}
 function pwhNext(m,v,d){const L=pwHist(m).filter(x=>x.d!==d);if(v!=null)L.push({d,v});L.sort((a,b)=>a.d<b.d?-1:a.d>b.d?1:0);return L.slice(-PWH_MAX)}
@@ -2698,7 +2706,9 @@ function pwSpark(L){if(L.length<2)return '';const W=90,H=24,t0=+parseD(L[0].d),t
   return `<svg class="pw-sp" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" aria-hidden="true"><polyline fill="none" stroke="currentColor" stroke-width="1.5" points="${pt.map(p=>p[0].toFixed(1)+','+p[1].toFixed(1)).join(' ')}"/><circle cx="${pt[pt.length-1][0].toFixed(1)}" cy="${pt[pt.length-1][1].toFixed(1)}" r="2" fill="currentColor"/></svg>`}
 function pwhChips(m){const L=pwHist(m);if(!L.length)return '<span class="hint">기록이 없어요</span>';
   return `<span class="hint">${esc(m.name)} 기록 ${L.length}개</span> ${L.slice().reverse().map(x=>`<span class="tag pwh">${md(x.d)} <b>${fmtPow(x.v)}</b><button class="x" data-action="pwhDel" data-mid="${m.id}" data-d="${x.d}" aria-label="${md(x.d)} 기록 지우기" title="이 기록 지우기">✕</button></span>`).join(' ')}`}
-function renderPwGrow(act){const C=pwgCfg();const ex=[],none=[],R=[];
+function renderPwGrow(act){if(S.pwhBlocked)return `<div class="panel"><div class="spread"><h2>전투력 상승 추이</h2><span class="row">${pwViewBar(true)}</span></div><p class="readonly-note" style="color:var(--seal)">전투력 기록을 읽지 못했어요. Firebase 규칙에 <code>match /pwh/{id} { allow read, write: if can('members'); }</code> 줄을 추가해 주세요.</p></div>`;
+  if(!S.pwhGot&&!S.demo)return `<div class="panel"><div class="spread"><h2>전투력 상승 추이</h2><span class="row">${pwViewBar(true)}</span></div><p class="hint">기록을 불러오는 중이에요…</p></div>`;
+  const C=pwgCfg();const ex=[],none=[],R=[];
   const lv=[],gd=gameDay(),cut=addDays(gd,-C.days);
   for(const m of act){if(trialOf(m)){ex.push(m);continue}
     if(Array.isArray(m.leaves)&&m.leaves.some(l=>l&&l.from&&l.from<=gd&&(l.to||'9999-12-31')>=cut)){lv.push(m);continue}
@@ -3172,7 +3182,7 @@ function readContentForm(){
     const p=Math.round(+g('pts').value);
     return {...c,name:g('name').value.trim().slice(0,20),short:g('short').value.trim().slice(0,8),time:g('time').value.trim().slice(0,24),pts:p>=0&&p<=100?p:1,days,extraDays:[],main:g('main').checked&&!g('po')?.checked,weekly:g('weekly').checked,po:!!g('po')?.checked,on:g('on').checked}});
 }
-const JCOLS=['members','sessions','warnings','notes','rewards','purchases','locks','notices','nimg'];
+const JCOLS=['members','sessions','warnings','notes','rewards','purchases','locks','notices','nimg','pwh'];
 async function exportJson(){
   try{toast('전체 데이터를 모으는 중이에요…');await loadOlderAll();
     const grab=async c=>(await S.db.collection(c).get()).docs.map(d=>({id:d.id,...d.data()}));
@@ -3180,7 +3190,7 @@ async function exportJson(){
     const strip=o=>{const {id,...d}=o;return d};
     const data={members:S.members.map(x=>({id:x.id,d:strip(x)})),sessions:allSessions().map(x=>({id:x.id,d:strip(x)})),warnings:S.warnings.map(x=>({id:x.id,d:strip(x)})),
       notes:Object.entries(S.notes).map(([id,d])=>({id,d})),rewards:[...S.rewards,...(S.ledger||[])].map(x=>({id:x.id,d:strip(x)})),purchases:purAll.map(x=>({id:x.id,d:strip(x)})),notices:S.notices.map(x=>({id:x.id,d:strip(x)})),
-      locks:Object.entries(S.locks).map(([id,d])=>({id,d})),config:S.config,...(S.isOwner?{admins:S.admins.map(x=>({id:x.id,d:strip(x)}))}:{})};
+      locks:Object.entries(S.locks).map(([id,d])=>({id,d})),pwh:Object.entries(S.pwh||{}).map(([id,L])=>({id,d:{L}})),config:S.config,...(S.isOwner?{admins:S.admins.map(x=>({id:x.id,d:strip(x)}))}:{})};
     const body=JSON.stringify({app:'guild-attendance',version:1,exportedAt:Date.now(),by:myName(),guild:S.config.guild||'',gkey:GKEY,data});
     const blob=new Blob([body],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`문파출석_완전백업_${todayStr()}.json`;document.body.appendChild(a);a.click();
     setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1500);render();
@@ -3191,7 +3201,7 @@ async function readJson(f){
   S.jimp={loading:true};render();
   try{const j=JSON.parse(await f.text());if(!j||j.app!=='guild-attendance'||!j.data)throw new Error('format');
     S.olderRange=null;await loadOlderAll();
-    const have={members:new Set(S.members.map(x=>x.id)),sessions:new Set(allSessions().map(x=>x.id)),warnings:new Set(S.warnings.map(x=>x.id)),notes:new Set(Object.keys(S.notes)),rewards:new Set([...S.rewards,...(S.ledger||[])].map(x=>x.id)),purchases:new Set(S.purchases.map(x=>x.id)),notices:new Set(S.notices.map(x=>x.id)),locks:new Set(Object.keys(S.locks)),admins:new Set(S.admins.map(x=>x.id)),parties:new Set((S.parties||[]).map(x=>x.id)),nimg:new Set()};
+    const have={members:new Set(S.members.map(x=>x.id)),sessions:new Set(allSessions().map(x=>x.id)),warnings:new Set(S.warnings.map(x=>x.id)),notes:new Set(Object.keys(S.notes)),rewards:new Set([...S.rewards,...(S.ledger||[])].map(x=>x.id)),purchases:new Set(S.purchases.map(x=>x.id)),notices:new Set(S.notices.map(x=>x.id)),locks:new Set(Object.keys(S.locks)),admins:new Set(S.admins.map(x=>x.id)),parties:new Set((S.parties||[]).map(x=>x.id)),nimg:new Set(),pwh:new Set(Object.keys(S.pwh||{}))};
     const cols=[...JCOLS,...(S.isOwner&&j.data.admins?['admins']:[])];const plan={};let total=0;
     for(const c of cols){const list=(Array.isArray(j.data[c])?j.data[c]:[]).filter(x=>x&&typeof x.id==='string'&&x.id&&!x.id.includes('/')&&x.d&&typeof x.d==='object');plan[c]={all:list.length,add:list.filter(x=>!have[c].has(x.id))};total+=plan[c].add.length}
     S.jimp={plan,total,cols,config:j.data.config||null,exportedAt:j.exportedAt,guild:j.guild||'',gkey:j.gkey||''}}
@@ -4543,18 +4553,18 @@ document.addEventListener('click',e=>{
   if(a==='pwParse'){S.pwPrev=parsePowerPaste($('#pwPaste')?.value||'');if(!S.pwPrev.length){S.pwPrev=null;toast('붙여 넣은 내용이 없어요')}render();return}
   if(a==='pwPrevX'){S.pwPrev=null;render();return}
   if(a==='pwApply'){const L=(S.pwPrev||[]).filter(r=>r.m&&(r.v||r.sk.length));if(!L.length)return;const t=todayStr();
-    guard(async()=>{for(const r of L){const d={};if(r.v){d.power=r.v;d.powerAt=t;d.pwh=pwhNext(r.m,r.v,t)}if(r.sk.length)d.skills=r.sk;await S.db.doc('members/'+r.m.id).update(d)}},`${L.length}명 전투력을 넣었어요`,{area:'전투력',what:'전투력 붙여넣기',detail:L.map(r=>r.m.name+(r.v?' '+fmtPow(r.v):'')).join(', ').slice(0,300)}).then(ok=>{if(ok){S.pwPrev=null;const ta=$('#pwPaste');if(ta)ta.value='';render()}});return}
+    guard(async()=>{for(const r of L){const d={};if(r.sk.length)d.skills=r.sk;if(r.v){d.power=r.v;d.powerAt=t;await pwhWrites(r.m,pwhNext(r.m,r.v,t),d)()}else await S.db.doc('members/'+r.m.id).update(d)}},`${L.length}명 전투력을 넣었어요`,{area:'전투력',what:'전투력 붙여넣기',detail:L.map(r=>r.m.name+(r.v?' '+fmtPow(r.v):'')).join(', ').slice(0,300)}).then(ok=>{if(ok){S.pwPrev=null;const ta=$('#pwPaste');if(ta)ta.value='';render()}});return}
   if(a==='skFor'){S.skFor=S.skFor===b.dataset.mid?null:b.dataset.mid;render();return}
   if(a==='skT'){const m=S.members.find(x=>x.id===b.dataset.mid);if(!m)return;const cur=(m.skills||[]).filter(x=>SKILLS.includes(x)),x=b.dataset.s;
     const nx=cur.includes(x)?cur.filter(y=>y!==x):cur.length>=SKMAX?null:[...cur,x];if(!nx){toast(`주력 도술은 ${SKMAX}개까지 고를 수 있어요`);return}
     guard(()=>S.db.doc('members/'+m.id).update({skills:nx}),null,{area:'전투력',what:'주력 도술',detail:`${m.name} ${nx.join('·')||'없음'}`});return}
   if(a==='pwView'){S.pwView=b.dataset.k;render();return}
   if(a==='pwhFor'){S.pwhFor=S.pwhFor===b.dataset.mid?null:b.dataset.mid;render();return}
-  if(a==='pwhDel'){const m=S.members.find(x=>x.id===b.dataset.mid),d=b.dataset.d;if(!m)return;const k='pwh:'+m.id+':'+d;
+  if(a==='pwhDel'){if(!can('members'))return;const m=S.members.find(x=>x.id===b.dataset.mid),d=b.dataset.d;if(!m)return;const k='pwh:'+m.id+':'+d;
     if(S.confirm!==k){S.confirm=k;toast('한 번 더 누르면 이 기록을 지워요');setTimeout(()=>{if(S.confirm===k)S.confirm=null},4000);return}S.confirm=null;
-    const L=pwhNext(m,null,d),last=L[L.length-1],upd={pwh:L};
+    const L=pwhNext(m,null,d),last=L[L.length-1],upd={};
     if(d===m.powerAt){Object.assign(upd,last?{power:last.v,powerAt:last.d}:{power:null,powerAt:''})}
-    guard(()=>S.db.doc('members/'+m.id).update(upd),'기록을 지웠어요',{area:'전투력',what:'전투력 기록 삭제',detail:`${m.name} ${md(d)}`});return}
+    guard(pwhWrites(m,L,upd),'기록을 지웠어요',{area:'전투력',what:'전투력 기록 삭제',detail:`${m.name} ${md(d)}`});return}
   if(a==='pwgSave'){if(!can('manage'))return;const d=+($('#pwgDays')?.value||30),r=+($('#pwgRate')?.value);if(!(r>=0&&r<=100)){toast('느림 기준은 0~100% 사이로 넣어 주세요');return}
     guard(()=>saveConfig({pwg:{days:d,rate:Math.round(r*10)/10}}),'상승 추이 기준을 저장했어요',{area:'전투력',what:'상승 추이 기준',detail:`${d}일 · ${r}% 미만`});return}
   if(a==='skCopy'){if(S._skCopy)copyText(S._skCopy,'도술별 명단을 복사했어요');return}
@@ -4770,7 +4780,7 @@ document.addEventListener('change',e=>{
   else if(a==='mtMon'){S.mtMon=t.value;render()}
   else if(a==='pwIn'){const m=S.members.find(x=>x.id===t.dataset.mid);if(!m)return;const raw=String(t.value).trim();const v=raw===''?null:Math.round(+raw*10)/10;
     if(v!=null&&!(v>0&&v<10000000)){toast('전투력은 만 단위 숫자로 넣어 주세요');return}if(v===powOf(m))return;
-    guard(()=>S.db.doc('members/'+m.id).update(v==null?{power:null,powerAt:'',pwh:pwhNext(m,null,m.powerAt||'')}:{power:v,powerAt:todayStr(),pwh:pwhNext(m,v,todayStr())}),null,{area:'전투력',what:'전투력 입력',detail:`${m.name} ${v==null?'지움':fmtPow(v)}`})}
+    guard(v==null?pwhWrites(m,pwhNext(m,null,m.powerAt||''),{power:null,powerAt:''}):pwhWrites(m,pwhNext(m,v,todayStr()),{power:v,powerAt:todayStr()}),null,{area:'전투력',what:'전투력 입력',detail:`${m.name} ${v==null?'지움':fmtPow(v)}`})}
   else if(a==='wmonth'){S.wmonth=t.value;render()}
   else if(a==='rfMon'){S.rf.mon=t.value;S.confirm=null;render()}
   else if(a==='rfKind'){S.rf.kind=t.value;render()}
@@ -4903,11 +4913,11 @@ setInterval(()=>{if(S.tab==='home'&&document.visibilityState==='visible'&&!S.nEd
   db.collection('locks').onSnapshot(snap=>{S.locks=Object.fromEntries(snap.docs.map(d=>[d.id,d.data()]));S.planSess();render()},()=>{S.planSess()});
   db.doc('pub/settle').onSnapshot(snap=>{S.pub=snap.exists?snap.data():null;S.pubGot=true;render();schedulePub()},e=>{S.pubGot=false;S.pubErr='읽기 실패 · '+((e&&e.code)||'')+(e&&e.message?' · '+String(e.message).slice(0,120):'');render()});
   db.doc('config/main').onSnapshot(snap=>{if(snap.exists)S.config=Object.assign({...CFG0},snap.data());S.subPur();render()},()=>{S.subPur()});
-  let unAdmins=null,unWarn=null,unNotes=null,unRw=null,unLogs=null,unDc=null,unDcm=null;
+  let unPwh=null,unAdmins=null,unWarn=null,unNotes=null,unRw=null,unLogs=null,unDc=null,unDcm=null;
   onAuthStateChanged(S.auth,async u=>{
     S.authKnown=false;
     S.authUser=u;S.canWrite=false;S.payOpen=null;S.man=null;S.leaveFor=null;S.noteFor=null;S.cdraft=null;S.isOwner=false;S.myNick='';S.perms=null;S.admins=[];if(unAdmins){unAdmins();unAdmins=null}
-    if(unDc){unDc();unDc=null}if(unDcm){unDcm();unDcm=null}S.dcatt=[];S.dcmap={};if(unWarn){unWarn();unWarn=null}if(unNotes){unNotes();unNotes=null}if(unRw){unRw();unRw=null}if(unLogs){unLogs();unLogs=null}S.logs=[];S.plogs=null;S.notes={};S.rewards=[];S.rwGot=false;clearTimeout(pubT);S.warnings=[];S.warnBlocked=false;S.logBlocked=false;S.hist=null;S.delLogs=null;S.dist=null;
+    if(unDc){unDc();unDc=null}if(unDcm){unDcm();unDcm=null}S.dcatt=[];S.dcmap={};if(unWarn){unWarn();unWarn=null}if(unNotes){unNotes();unNotes=null}if(unRw){unRw();unRw=null}if(unLogs){unLogs();unLogs=null}if(unPwh){unPwh();unPwh=null}S.pwh={};S.pwhGot=false;S.pwhBlocked=false;S.logs=[];S.plogs=null;S.notes={};S.rewards=[];S.rwGot=false;clearTimeout(pubT);S.warnings=[];S.warnBlocked=false;S.logBlocked=false;S.hist=null;S.delLogs=null;S.dist=null;
     if(u){
       const email=(u.email||'').toLowerCase();
       try{const x=await getDoc(fdoc(S.fs,'admins',email));if(x.exists()){S.canWrite=true;S.myNick=x.data().nick||'';S.perms=permsOf(x.data())}}catch(_){}
@@ -4919,6 +4929,8 @@ setInterval(()=>{if(S.tab==='home'&&document.visibilityState==='visible'&&!S.nEd
         unRw=fsnap(fcol(S.fs,'rewards'),x=>{const all=x.docs.map(d=>({id:d.id,...d.data()}));S.rewards=all.filter(r=>r.kind!=='vin'&&r.kind!=='vout');S.ledger=all.filter(r=>r.kind==='vin'||r.kind==='vout');S.rwGot=true;render();schedulePub()},blk);
         unDc=fsnap(query(fcol(S.fs,'dcatt'),fOrder('openedAt','desc'),fLimit(20)),x=>{S.dcatt=x.docs.map(d=>({id:d.id,...d.data()}));render()},e=>{console.warn('dcatt',e)});
         unDcm=fsnap(fcol(S.fs,'dcmap'),x=>{S.dcmap=Object.fromEntries(x.docs.map(d=>[d.id,(d.data()||{}).mid]));render()},e=>{console.warn('dcmap',e)});
+        /* 전투력 기록: 명단 권한 운영진만 (문파원 문서와 분리해서 일반 문파원은 못 읽게) */
+        if(can('members'))unPwh=fsnap(fcol(S.fs,'pwh'),x=>{S.pwh=Object.fromEntries(x.docs.map(d=>[d.id,(d.data()||{}).L||[]]));S.pwhGot=true;S.pwhBlocked=false;render();setTimeout(pwhMigrate,2000)},e=>{console.warn('pwh',e);S.pwhBlocked=true;render()});
         /* 최근 20건만 실시간 (탭별 '마지막 수정' 표시용) · 기간별 변경 기록은 그 화면을 열 때 따로 불러옴 */
         unLogs=fsnap(query(fcol(S.fs,'logs'),fOrder('at','desc'),fLimit(20)),x=>{S.logs=x.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.at||0)-(a.at||0));render()},e=>{console.warn(e);S.logBlocked=true;render()})}
     }
