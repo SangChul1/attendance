@@ -1754,7 +1754,8 @@ let ROLES=DEFAULT_ROLES;
 function cleanRoles(r){const out=[...new Set((Array.isArray(r)?r:[]).map(x=>String(x??'').trim().slice(0,12)).filter(Boolean))];return out.length?out:DEFAULT_ROLES}
 function applyRoles(){ROLES=S.demo?DEFAULT_ROLES:cleanRoles(S.config.roles)}
 const baseRole=()=>ROLES[ROLES.length-1];
-const roleIdx=r=>{const i=ROLES.indexOf(r);return i<0?ROLES.length:i};
+const roleIdx=r=>{const i=ROLES.indexOf(r||baseRole());return i<0?ROLES.length:i};
+const roleOf=m=>(m&&m.role)||baseRole();
 const DAYS=['일','월','화','수','목','금','토'];
 const CFG0={guild:GUILD?GUILD.name:'',weekStart:1,streak:3,points:{singi:1,mihok:1,rank:1,bonus:1}};
 
@@ -1858,7 +1859,10 @@ function memberName(id){const m=S.members.find(x=>x.id===id);return m?m.name:''}
 function monthAdd(mon,n){let [y,m]=mon.split('-').map(Number);m+=n;while(m<1){m+=12;y--}while(m>12){m-=12;y++}return y+'-'+pad(m)}
 const sessId=(date,c,extra)=>`${date}_${c}${extra?'_x':''}`;
 const onLeave=(m,d)=>!!m&&Array.isArray(m.leaves)&&m.leaves.some(l=>l&&l.from&&d>=l.from&&d<=(l.to||'9999-12-31'));
-const baseElig=(m,s)=>(!m.joinedAt||s.date>=m.joinedAt)&&!onLeave(m,s.date);
+/* gaps: 탈퇴·이동했다가 복귀한 사이 [from, to) — 그 사이 회차는 대상에서 빼요 */
+const inGap=(m,d)=>Array.isArray(m.gaps)&&m.gaps.some(g=>g&&g.from&&d>=g.from&&d<(g.to||'9999-12-31'));
+const baseElig=(m,s)=>(!m.joinedAt||s.date>=m.joinedAt)&&!onLeave(m,s.date)&&!inGap(m,s.date);
+function rejoinUpd(m){const u={active:true,moved:false},g=goneAt(m),t=gameDay();if(g&&g<t)u.gaps=[...(Array.isArray(m.gaps)?m.gaps:[]),{from:g,to:t}].slice(-20);return u}
 /* 회차별 명단 조정: s.ex[mid]=true 이 회차에서 뺌 · s.inc[mid]=true 이 회차에 넣음 */
 const eligible=(m,s)=>!m||(s.ex&&s.ex[m.id]===true?false:s.inc&&s.inc[m.id]===true?true:baseElig(m,s));
 const isLocked=d=>!!S.locks[String(d).slice(0,7)];
@@ -2498,7 +2502,7 @@ function renderWeek(members){
 function findSession(date,k,extra){return S.sessions.find(s=>s.date===date&&s.content===k&&!!s.extra===!!extra)}
 
 function renderRosterPick(s,inList){const ids=new Set(inList.map(m=>m.id)),q=(S.rosterQ||'').trim().toLowerCase();
-  const cand=activeMembers(S.members).filter(m=>!ids.has(m.id)).map(m=>[m,s.ex&&s.ex[m.id]===true?'이 회차 제외':onLeave(m,s.date)?'휴식':m.joinedAt&&s.date<m.joinedAt?md(m.joinedAt)+' 가입':'']).sort((a,b)=>nameCmp(a[0].name,b[0].name,nameMode()));
+  const cand=activeMembers(S.members).filter(m=>!ids.has(m.id)).map(m=>[m,s.ex&&s.ex[m.id]===true?'이 회차 제외':onLeave(m,s.date)?'휴식':inGap(m,s.date)?'탈퇴·이동 중':m.joinedAt&&s.date<m.joinedAt?md(m.joinedAt)+' 가입':'']).sort((a,b)=>nameCmp(a[0].name,b[0].name,nameMode()));
   const shown=cand.filter(([m])=>!q||String(m.name).toLowerCase().includes(q));
   return `<div class="overlay nv-ov rp-ov"><div class="panel nv rp" role="dialog" aria-modal="true" aria-label="이 회차에 문파원 넣기">
     <div class="ned-h"><b>이 회차에 문파원 넣기</b><button class="nv-x ned-x" data-action="rosterClose" aria-label="닫기">✕</button></div>
@@ -2517,7 +2521,7 @@ function renderSheet(members){
   const mk=marksOf(s);const c=CMAP[s.content];const by=s.marksBy||{};
   const cnt={O:0,A:0,X:0,N:0};members.forEach(m=>cnt[validMark(mk[m.id])?mk[m.id]:'N']++);
   const lk=isLocked(s.date),canE=can('check')&&!lk,dis=canE?'':' disabled';
-  const outL=[];for(const m of S.members){if(m.active!==false){if(eligible(m,s))continue;if(s.ex&&s.ex[m.id]===true)outL.push([m.name,'이 회차 제외',m.id]);else if(onLeave(m,s.date))outL.push([m.name,'휴식',m.id]);else if(m.joinedAt&&s.date<m.joinedAt)outL.push([m.name,md(m.joinedAt)+' 가입',m.id])}
+  const outL=[];for(const m of S.members){if(m.active!==false){if(eligible(m,s))continue;if(s.ex&&s.ex[m.id]===true)outL.push([m.name,'이 회차 제외',m.id]);else if(onLeave(m,s.date))outL.push([m.name,'휴식',m.id]);else if(inGap(m,s.date))outL.push([m.name,'탈퇴·이동 중',m.id]);else if(m.joinedAt&&s.date<m.joinedAt)outL.push([m.name,md(m.joinedAt)+' 가입',m.id])}
 }
   const goneL=goneMembers().filter(m=>wasIn(m,s));
   const L0={O:'참여',A:'사전공지',X:'불참'};
@@ -2863,6 +2867,7 @@ function statMembers(st){
   let rows=st.rows.slice();
   if(S.ssort==='main')rows.sort((a,b)=>(a.hold-b.hold)||(b.mainRate??-1)-(a.mainRate??-1)||memberSort(a.m,b.m));
   else if(S.ssort==='pts')rows.sort((a,b)=>b.P-a.P||(b.rate??-1)-(a.rate??-1)||memberSort(a.m,b.m));
+  else if(S.ssort==='streak'&&adm)rows.sort((a,b)=>(b.streak||0)-(a.streak||0)||(a.rate??1)-(b.rate??1)||memberSort(a.m,b.m));
   else if(S.ssort==='name')rows.sort((a,b)=>nameCmp(a.m.name,b.m.name,'ko'));
   else if(S.ssort==='nameEn')rows.sort((a,b)=>nameCmp(a.m.name,b.m.name,'en'));
   const ranked=S.ssort==='rate'||S.ssort==='main';let k=0;rows.forEach(r=>{r.no=ranked?(r.hold?'–':++k):++k});
@@ -2876,12 +2881,12 @@ function statMembers(st){
     const tags=(r.hold?`<span class="tag" title="정규 ${st.mj}회 이상 기록돼야 판정해요">판정 보류 (기록 ${r.T}/${st.mj}회)</span>`:'')+(adm&&r.low?'<span class="pill-low">저조</span>':'')+(adm&&r.streakHit?`<span class="pill-streak">연속 불참 ${r.streak}</span>`:'')+(adm&&warnCount(r.m.id)?`<span class="tag">경고 ${warnCount(r.m.id)}</span>`:'');
     return `<div class="rk${adm&&r.low?' low':''}"><span class="no">${r.no}</span>
       <div class="nm"><span class="t">${adm?nmLink(r.m):esc(r.m.name)}${tags}</span><span class="sub ccs">${per.join('')||'기록 없음'}</span>${adm&&S.notes[r.m.id]?.text?`<span class="sub">메모: ${esc(S.notes[r.m.id].text)}</span>`:''}</div>
-      <div class="rt"><div class="top">${rateBar(r.rate)}<span class="pc">${pct(r.rate)}</span></div><span class="cnt"><span class="c-o">참여 ${r.O}</span> · <span class="c-a">사전공지(면제) ${r.E}</span> · <span class="c-x">불참 ${r.absent}</span>${r.XA?` (사전공지 초과 ${r.XA}회는 불참)`:''}</span></div>
+      <div class="rt"><div class="top">${rateBar(r.rate)}<span class="pc">${pct(r.rate)}</span></div><span class="cnt"><span class="c-o">참여 ${r.O}</span> · <span class="c-a">사전공지(면제) ${r.E}</span> · <span class="c-x">불참 ${r.absent}</span>${r.XA?` (사전공지 초과 ${r.XA}회는 불참)`:''}${adm&&r.streak?` · <span class="${r.streakHit?'c-x':''}" title="가장 최근 회차부터 연달아 불참한 횟수 (지금 기준)">연속 불참 ${r.streak}</span>`:''}</span></div>
       <div class="pt"><span class="pv"><b>${r.P}</b> <span>점</span></span>${buyM&&buyM.has(r.m.id)?`<small class="bp" title="구매 포인트 (마지막 구매 다음 날부터)">구매 ${buyM.get(r.m.id)}점</small>`:''}</div></div>`}).join('');
   return `${renderCare()}<div class="panel"><div class="spread"><h2>문파원별 출석률${S.cfilter==='all'?'':' · '+esc(CMAP[S.cfilter]?.name||'')}</h2>
       <div class="row"><input type="search" id="statSearch" data-keep="0" data-action="ssearch" placeholder="닉네임 검색" value="${esc(S.ssearch)}" aria-label="닉네임 검색">
-      <select id="statSort" data-keep="0" data-action="ssort" aria-label="정렬">${[['rate','출석률 순'],['main','메인 출석률 순'],['pts','포인트 순'],['name','가나다순 (한글 먼저)'],['nameEn','ABC순 (영어 먼저)']].map(([v,l])=>`<option value="${v}"${S.ssort===v?' selected':''}>${l}</option>`).join('')}</select>${S.canWrite?'<button class="btn small" data-action="csv" title="지금 기간·콘텐츠 기준 문파원별 출석률·포인트를 엑셀로 내려받아요">⬇ 엑셀(CSV)</button>':''}</div></div>
-    ${notes([`이름 아래 칸은 콘텐츠별 참여/기록 횟수예요. 점 하나가 한 회차예요 (<span class="c-o">●</span> 참여 · <span class="c-a">●</span> 사전공지(면제) · <span class="c-x">●</span> 불참). 칸 색은 참여율이에요`,feat('buy')?'오른쪽 점수는 <b>출석 포인트</b>(기간 안), 아래 작은 글씨는 <b>구매 포인트</b>(지금 기준)예요':'','<b>사전공지(면제)</b>는 한 달 한도 안의 사전공지예요. 한도를 넘은 사전공지는 불참으로 세요','<b>판정 보류</b>인 문파원은 순위 맨 아래에 있어요'])}
+      <select id="statSort" data-keep="0" data-action="ssort" aria-label="정렬">${[['rate','출석률 순'],['main','메인 출석률 순'],['pts','포인트 순'],...(adm?[['streak','연속 불참 순']]:[]),['name','가나다순 (한글 먼저)'],['nameEn','ABC순 (영어 먼저)']].map(([v,l])=>`<option value="${v}"${S.ssort===v?' selected':''}>${l}</option>`).join('')}</select>${S.canWrite?'<button class="btn small" data-action="csv" title="지금 기간·콘텐츠 기준 문파원별 출석률·포인트를 엑셀로 내려받아요">⬇ 엑셀(CSV)</button>':''}</div></div>
+    ${notes([`이름 아래 칸은 콘텐츠별 참여/기록 횟수예요. 점 하나가 한 회차예요 (<span class="c-o">●</span> 참여 · <span class="c-a">●</span> 사전공지(면제) · <span class="c-x">●</span> 불참). 칸 색은 참여율이에요`,feat('buy')?'오른쪽 점수는 <b>출석 포인트</b>(기간 안), 아래 작은 글씨는 <b>구매 포인트</b>(지금 기준)예요':'','<b>사전공지(면제)</b>는 한 달 한도 안의 사전공지예요. 한도를 넘은 사전공지는 불참으로 세요','<b>판정 보류</b>인 문파원은 순위 맨 아래에 있어요',adm?`<b>연속 불참</b>은 가장 최근 회차부터 연달아 불참한 횟수예요 (지금 기준, 운영진만 보여요). ${streakMin()}회 이상이면 빨간색이에요`:''])}
     <div class="rk2" style="--rows:${Math.max(1,Math.ceil(rows.length/2))}">${list||'<p class="hint">조건에 맞는 문파원이 없어요.</p>'}</div>${statGone(q)}</div>`;
 }
 function statGone(q){const G=goneMembers();if(!G.length)return '';
@@ -2947,7 +2952,7 @@ function csvText(opt){
   const head=['닉네임','직위','상태','가입일','판정','출석률','메인출석률','참여','사전공지(면제)','불참','연속불참','포인트',...sess.map(s=>`${s.date}(${DAYS[dow(s.date)]}) ${CMAP[s.content]?.short||s.content}${s.extra?'(추가)':''}`)];
   const lab={O:'참여',A:'사전공지',X:'불참'};
   const lines=[head.map(cell).join(',')];
-  st.rows.forEach(r=>{lines.push([r.m.name,r.m.role||'',r.m.active===false?(r.m.moved?'이동':'탈퇴'):'활동',r.m.joinedAt||'',r.hold?'판정 보류':'',pct(r.rate),pct(r.mainRate),r.O,r.E,r.absent,r.streak,r.P,...sess.map(s=>eligible(r.m,s)?(lab[marksOf(s)[r.m.id]]||''):'')].map(cell).join(','))});
+  st.rows.forEach(r=>{lines.push([r.m.name,roleOf(r.m),r.m.active===false?(r.m.moved?'이동':'탈퇴'):'활동',r.m.joinedAt||'',r.hold?'판정 보류':'',pct(r.rate),pct(r.mainRate),r.O,r.E,r.absent,r.streak,r.P,...sess.map(s=>eligible(r.m,s)?(lab[marksOf(s)[r.m.id]]||''):'')].map(cell).join(','))});
   return '﻿'+lines.join('\r\n');
 }
 
@@ -3050,7 +3055,7 @@ function renderMemberAdmin(){
     const lvTag=ls.length?`<button class="tag lvtag" data-action="leaveFor" data-mid="${m.id}" aria-pressed="${S.leaveFor===m.id}" title="휴식 ${ls.map(l=>`${md(l.from)}~${l.to?md(l.to):'미정'}`).join(', ')} · 눌러서 보기·지우기">휴식 ${ls[0].from>todayStr()?md(ls[0].from)+'~':'~'+(ls[0].to?md(ls[0].to):'미정')}${ls.length>1?' 외':''}</button>`:'';
     return `<div class="medit${off?' off':''}${on?' on':''}"><button class="mck" data-action="mSel" data-mid="${m.id}" aria-pressed="${on}" aria-label="${esc(m.name)} 선택"><span class="cbx${on?' on':''}" aria-hidden="true"></span></button>
       <input type="text" id="mn-${m.id}" data-keep="0" value="${esc(m.name)}" data-action="rename" data-mid="${m.id}" aria-label="닉네임" maxlength="24">
-      <select data-action="role" data-mid="${m.id}" aria-label="직위">${[...ROLES,...(m.role&&!ROLES.includes(m.role)?[m.role]:[])].map(r=>`<option value="${esc(r)}"${m.role===r?' selected':''}>${esc(r)}</option>`).join('')}</select>
+      <select data-action="role" data-mid="${m.id}" aria-label="직위">${[...ROLES,...(m.role&&!ROLES.includes(m.role)?[m.role]:[])].map(r=>`<option value="${esc(r)}"${roleOf(m)===r?' selected':''}>${esc(r)}</option>`).join('')}</select>
       <input type="date" class="mini" data-action="join" data-mid="${m.id}" value="${esc(m.joinedAt||'')}" aria-label="가입일" title="가입일">
       ${S.canWrite&&warnCount(m.id)?`<span class="tag" title="집계 기간 안의 경고">경고 ${warnCount(m.id)}</span>`:''}${lvTag}
       ${st==='left'?`<span class="tag">탈퇴${m.leftAt?' · '+md(m.leftAt):''}</span>`:st==='moved'?`<span class="tag extra">이동${m.movedTo?' → '+esc(m.movedTo):''}${m.movedAt?' · '+md(m.movedAt):''}</span>`:''}
@@ -3081,7 +3086,7 @@ function renderMemberAdmin(){
   return `<div class="col mt-host">${joinFixBar()}${renderCare()}${mtBar('mem',[['list',`명단 ${F==='active'?cnt.active:list.length}`],['add','추가 · 도움말']],mc)}
     <div class="panel"${msA(mc,'add')}><h2>문파원 추가</h2>
       <div class="addrow"><label class="f grow">닉네임 (여러 명은 줄바꿈이나 쉼표로 구분)<textarea id="addNames" rows="2" placeholder="예: 묘룡, 청풍&#10;흑월"></textarea></label>
-        <label class="f">가입일 (이 날부터 회차에 들어가요)<input type="date" id="addJoin" value="${todayStr()}"></label>
+        <label class="f">가입일 (이 날부터 회차에 들어가요)<input type="date" id="addJoin" value="${gameDay()}"></label>
         <label class="f">직위<select id="addRole">${ROLES.map(r=>`<option value="${esc(r)}"${r===baseRole()?' selected':''}>${esc(r)}</option>`).join('')}</select></label>
         <button class="btn primary" data-action="addMembers">추가</button></div>
       <p class="hint">이미 있는 닉네임은 건너뛰어요.</p>
@@ -3133,7 +3138,7 @@ function renderSettings(){
         ${notes(['<b>판정 방식</b>: 월간 경고는 출석률과 포인트 중 고른 하나만 써요','<b>출석률 대상</b>과 <b>출석률 기준</b>은 통계 화면의 ‘저조’ 표시에도 쓰여요','<b>포인트 기준</b>은 달 중간에 가입하거나 휴식한 문파원에게 참여할 수 있었던 회차 비율만큼 줄여서 적용해요','<b>추방 후보</b>: 집계 기간 안의 경고가 누적 기준 이상이면 목록에 올라요. 추방은 운영진이 직접 결정해요'])}</div>
     </div><div class="cfg-stack">
       <div class="cfg-group"${msA(sc,'role')}><h3>직위</h3>
-        <div class="col" style="gap:6px">${ROLES.map((r,i)=>{const n=S.members.filter(m=>m.role===r&&m.active!==false).length,off=S.members.filter(m=>m.role===r&&m.active===false).length;return `<div class="role-row"><span class="hint num">${i+1}.</span>
+        <div class="col" style="gap:6px">${ROLES.map((r,i)=>{const n=S.members.filter(m=>roleOf(m)===r&&m.active!==false).length,off=S.members.filter(m=>roleOf(m)===r&&m.active===false).length;return `<div class="role-row"><span class="hint num">${i+1}.</span>
           <input type="text" id="role-${i}" data-keep="0" data-action="roleRename" data-i="${i}" maxlength="12" value="${esc(r)}" aria-label="직위 이름">
           <span class="meta"><span class="hint"${off?` title="탈퇴·이동한 ${off}명은 빼고 셌어요"`:''}>${n}명${i===ROLES.length-1?' · 기본 직위':''}</span><span class="grow"></span>
           <button class="btn small" data-action="roleMove" data-i="${i}" data-d="-1"${i===0?' disabled':''} aria-label="위로">▲</button><button class="btn small" data-action="roleMove" data-i="${i}" data-d="1"${i===ROLES.length-1?' disabled':''} aria-label="아래로">▼</button>
@@ -3244,11 +3249,13 @@ function setupPeers(){
 }
 function moveTargets(){const out=Object.keys(GUILDS).filter(k=>k!==GKEY).map(k=>({g:k,name:GUILDS[k].name+' 문파'}));const seen=new Set(out.map(x=>x.name));
   for(const t of (Array.isArray(S.config.moveTargets)?S.config.moveTargets:[])){const n=String(t||'').trim().slice(0,30);if(n&&!seen.has(n)){seen.add(n);out.push({name:n})}}return out}
-async function peerAddMembers(g,list){const P=S.peers[g];const res={add:0,back:0,skip:0};if(!P||!P.fs)return res;const t=todayStr(),from=GUILD?GUILD.name:'';
+async function peerAddMembers(g,list){const P=S.peers[g];const res={add:0,back:0,skip:0};if(!P||!P.fs)return res;const t=gameDay(),from=GUILD?GUILD.name:'';
+  /* 받는 문파의 기본 직위(직위 목록 맨 끝)로 넣어요 — 빈 직위는 화면에서 맨 위 직위(문주)로 보였음 */
+  let base='문파원';try{const c=await getDoc(fdoc(P.fs,'config','main'));const R=cleanRoles(c.exists()?c.data().roles:null);base=R[R.length-1]}catch(e){console.warn('peer roles',e)}
   for(const m of list){const q=await getDocs(query(fcol(P.fs,'members'),fWhere('name','==',m.name)));const ex=q.docs[0];
     const extra={};if(powOf(m)){extra.power=m.power;extra.powerAt=m.powerAt||''}if(Array.isArray(m.skills)&&m.skills.length)extra.skills=m.skills;
-    if(ex){const d=ex.data();if(d.active!==false){res.skip++;continue}await updateDoc(fdoc(P.fs,'members',ex.id),{active:true,moved:false,movedFrom:from,joinedAt:t,...extra});res.back++}
-    else{await setDoc(fdoc(fcol(P.fs,'members')),{name:m.name,role:'',active:true,joinedAt:t,createdAt:Date.now(),createdBy:myName(),movedFrom:from,...extra});res.add++}}
+    if(ex){const d=ex.data();if(d.active!==false){res.skip++;continue}await updateDoc(fdoc(P.fs,'members',ex.id),{active:true,moved:false,movedFrom:from,joinedAt:t,role:base,...extra});res.back++}
+    else{await setDoc(fdoc(fcol(P.fs,'members')),{name:m.name,role:base,active:true,joinedAt:t,createdAt:Date.now(),createdBy:myName(),movedFrom:from,...extra});res.add++}}
   try{await setDoc(fdoc(fcol(P.fs,'logs')),{type:'act',area:'문파원',what:'다른 문파에서 이동',detail:`${from} → ${GUILDS[g].name} · ${list.map(m=>m.name).join(', ').slice(0,280)}`,by:myName(),email:(S.authUser&&S.authUser.email)||'',at:Date.now()})}catch(_){}
   return res}
 async function peerLogin(k){const P=S.peers[k];if(!P||!P.auth)return;const pv=new GoogleAuthProvider();pv.setCustomParameters({prompt:'select_account'});
@@ -3399,7 +3406,7 @@ function renderDetail(){
   const B=buyStats(),br=B.rows.find(x=>x.m.id===m.id),st=streakOf(m),note=S.notes[m.id];
   const leaves=(m.leaves||[]).filter(l=>l&&l.from);
   return `<div class="overlay" data-action="detailClose"><div class="panel wide" role="dialog" aria-label="${esc(m.name)} 상세">
-    <div class="spread"><h2>${esc(m.name)} <span class="hint">${esc(m.role||'')}${m.active===false?(m.moved?` · 이동${m.movedTo?' → '+esc(m.movedTo):''}`:' · 탈퇴'):''}</span></h2><button class="btn small" data-action="detailClose">닫기</button></div>
+    <div class="spread"><h2>${esc(m.name)} <span class="hint">${esc(roleOf(m))}${m.active===false?(m.moved?` · 이동${m.movedTo?' → '+esc(m.movedTo):''}`:' · 탈퇴'):''}</span></h2><button class="btn small" data-action="detailClose">닫기</button></div>
     <div class="row">${m.joinedAt?`<span class="tag">가입 ${esc(m.joinedAt)}</span>`:''}${st?`<span class="pill-streak">현재 연속 불참 ${st}회</span>`:''}${warnCount(m.id)?`<span class="pill-low">집계 기간 경고 ${warnCount(m.id)}회</span>`:''}${leaves.map(l=>`<span class="tag">휴식 ${md(l.from)}~${l.to?md(l.to):'미정'}</span>`).join('')}</div>
     ${note?.text?`<div class="notebox">메모: ${esc(note.text)} <span class="hint">· ${esc(note.by||'')} ${note.at?hm(note.at):''}</span></div>`:''}
     <div class="tiles">
@@ -4519,11 +4526,11 @@ document.addEventListener('click',e=>{
       const to=(b.dataset.etc?($('#bkMove')?.value||''):(b.dataset.to||'')).trim().slice(0,30);if(b.dataset.etc&&!to){toast('이동한 곳을 적어 주세요');return}S.mvEtc=false;
       guard(async()=>{for(const m of A)await S.db.doc('members/'+m.id).update({active:false,moved:true,movedTo:to,movedAt:todayStr()});
         for(const g of peers){const r=await peerAddMembers(g,A);pmsg.push(`${GUILDS[g].name} 명단에 새로 ${r.add}명${r.back?` · 다시 활동 ${r.back}명`:''}${r.skip?` · 이미 있음 ${r.skip}명`:''}`)}},null,{area:'문파원',what:'이동 처리',detail:`${names(A)}${to?' → '+to:''}`}).then(ok=>{if(ok)toast(`${A.length}명을 이동 처리했어요${pmsg.length?' · '+pmsg.join(' · '):''}`);done(ok)});return}
-    if(k==='back'){if(!O.length)return;guard(async()=>{for(const m of O)await S.db.doc('members/'+m.id).update({active:true,moved:false})},`${O.length}명이 복귀했어요`,{area:'문파원',what:'복귀',detail:O.map(m=>m.name+(m.moved?' (이동에서)':' (탈퇴에서)')).join(', ').slice(0,300)}).then(done);return}
-    if(k==='del'){if(!sel.length)return;guard(async()=>{for(const m of sel)await S.db.doc('members/'+m.id).delete()},`${sel.length}명을 명단에서 지웠어요`,{area:'문파원',what:'문파원 삭제',detail:names(sel)}).then(done);return}
+    if(k==='back'){if(!O.length)return;guard(async()=>{for(const m of O)await S.db.doc('members/'+m.id).update(rejoinUpd(m))},`${O.length}명이 복귀했어요`,{area:'문파원',what:'복귀',detail:O.map(m=>m.name+(m.moved?' (이동에서)':' (탈퇴에서)')).join(', ').slice(0,300)}).then(done);return}
+    if(k==='del'){if(!sel.length)return;guard(async()=>{for(const m of sel){await S.db.doc('members/'+m.id).delete();if(S.pwh&&S.pwh[m.id])try{await S.db.doc('pwh/'+m.id).delete()}catch(_){}}},`${sel.length}명을 명단에서 지웠어요`,{area:'문파원',what:'문파원 삭제',detail:names(sel)}).then(done);return}
     return}
   if(a==='leaveOut'){const m=S.members.find(x=>x.id===b.dataset.mid);if(m)guard(()=>S.db.doc('members/'+m.id).update({active:false,moved:false,movedTo:'',leftAt:todayStr()}),`${m.name} 님을 탈퇴 처리했어요`,{area:'문파원',what:'탈퇴 처리',detail:m.name});return}
-  if(a==='rejoin'){const m=S.members.find(x=>x.id===b.dataset.mid);if(m)guard(()=>S.db.doc('members/'+m.id).update({active:true,moved:false}),`${m.name} 님이 복귀했어요`,{area:'문파원',what:'복귀',detail:`${m.name}${m.moved?' (이동에서)':' (탈퇴에서)'}`});return}
+  if(a==='rejoin'){const m=S.members.find(x=>x.id===b.dataset.mid);if(m)guard(()=>S.db.doc('members/'+m.id).update(rejoinUpd(m)),`${m.name} 님이 복귀했어요`,{area:'문파원',what:'복귀',detail:`${m.name}${m.moved?' (이동에서)':' (탈퇴에서)'}`});return}
   if(a==='addMembers'){addMembers();return}
   if(a==='trialSet'){const m=S.members.find(x=>x.id===b.dataset.mid);if(!m)return;const v=b.dataset.v||'';
     guard(()=>S.db.doc('members/'+m.id).update({trial:v,trialAt:Date.now(),trialBy:myName()}),v==='ok'?`${m.name} 님을 정식 문파원으로 전환했어요`:v==='review'?`${m.name} 님을 추방 검토로 표시했어요`:`${m.name} 님 추방 검토를 취소했어요`,{area:'문파원',what:v==='ok'?'신입 정식 전환':v==='review'?'신입 추방 검토':'추방 검토 취소',detail:m.name});return}
@@ -4825,11 +4832,12 @@ document.addEventListener('keydown',e=>{
 async function addMembers(){
   const ta=$('#addNames');const names=[...new Set(ta.value.split(/[\n,]+/).map(s=>s.trim().slice(0,24)).filter(Boolean))];
   if(!names.length){toast('닉네임을 입력해 주세요');return}
-  const have=new Set(S.members.map(m=>m.name));const add=names.filter(n=>!have.has(n));const role=$('#addRole').value;const join=($('#addJoin')&&$('#addJoin').value)||'';
-  if(!add.length){toast('모두 이미 명단에 있어요');return}
+  const have=new Set(S.members.map(m=>m.name));const add=names.filter(n=>!have.has(n));const role=$('#addRole').value;const join=($('#addJoin')&&$('#addJoin').value)||gameDay();
+  const goneN=names.filter(n=>S.members.some(m=>m.name===n&&m.active===false));
+  if(!add.length){toast(goneN.length?`${goneN.join(', ')} 님은 탈퇴·이동 명단에 있어요. 명단에서 '복귀'를 눌러 주세요`:'모두 이미 명단에 있어요');return}
   let ok=0;
   await guard(async()=>{for(const name of add){await S.db.collection('members').doc().set({name,role,active:true,joinedAt:join,createdAt:Date.now(),createdBy:myName()});ok++}});
-  if(ok){writeLog({type:'act',area:'문파원',what:'문파원 추가',detail:add.slice(0,ok).join(', ')});ta.value='';toast(ok+'명을 추가했어요'+(names.length>add.length?` (${names.length-add.length}명은 이미 있어서 건너뜀)`:''));render()}
+  if(ok){writeLog({type:'act',area:'문파원',what:'문파원 추가',detail:add.slice(0,ok).join(', ')});ta.value='';toast(ok+'명을 추가했어요'+(names.length>add.length?` (${names.length-add.length}명은 이미 있어서 건너뜀${goneN.length?` · 탈퇴·이동 명단: ${goneN.join(', ')} → 복귀 버튼 사용`:''})`:''));render()}
 }
 
 /* ---------- demo (통계 미리보기 전용, 저장 안 함) ---------- */
