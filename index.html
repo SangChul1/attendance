@@ -3071,17 +3071,21 @@ function renderMemberAdmin(){
     :K==='out'&&selA.length?`<div class="confirm">${nm(selA)} · <b>${selA.length}명</b>을 탈퇴 처리할까요? 명단과 통계에서 빠지고 기록은 남아요. <button class="btn small danger" data-action="mBulkYes" data-k="out">탈퇴 처리</button><button class="btn small" data-action="mBulk" data-k="">취소</button></div>`
     :K==='move'&&selA.length?`<div class="inline-form"><span class="sec-title">이동 처리 · ${selA.length}명</span><p class="hint">${nm(selA)}</p>
       <span class="hint">어디로 옮기나요? 누르면 바로 이동 처리돼요.</span>
-      <div class="mv-btns">${moveTargets().map(t=>{let sub='';if(t.g){const ok=feat('move')&&S.isOwner&&S.peers[t.g]&&S.peers[t.g].owner;sub=ok?'명단에 바로 추가':feat('move')&&S.isOwner?'연결 안 됨 · 이동 기록만':'이동 기록만'}
+      <div class="mv-btns">${moveTargets().map(t=>{let sub='';if(t.g){const ok=feat('move')&&S.isOwner&&S.peers[t.g]&&S.peers[t.g].owner;sub=ok?'명단에 바로 추가':feat('move')&&S.isOwner&&S.peers[t.g]?'누르면 로그인 후 명단에 추가':'이동 기록만'}
         return `<button class="mv-b${t.g?' g':''}" data-action="mBulkYes" data-k="move" data-to="${esc(t.name)}" data-g="${t.g||''}"><b>${esc(t.name)}</b>${sub?`<small>${sub}</small>`:''}</button>`}).join('')}
         <button class="mv-b etc${S.mvEtc?' on':''}" data-action="mvEtc"><b>기타</b><small>직접 입력</small></button></div>
       ${S.mvEtc?`<div class="row"><input type="text" id="bkMove" maxlength="30" placeholder="예: 묘룡2 학살 문파" style="flex:1;min-width:180px"><button class="btn small primary" data-action="mBulkYes" data-k="move" data-etc="1">이동 처리</button></div>`:''}
       <div class="row"><button class="btn small" data-action="mBulk" data-k="">취소</button><span class="hint">명단과 통계에서 빠지고, 기록은 남아요 · 이동할 문파 목록은 관리 → 설정 · 콘텐츠에서 추가해요</span></div></div>`
+    :K==='padd'&&selO.some(m=>m.moved)?`<div class="inline-form"><span class="sec-title">다른 문파 명단에 추가 · ${selO.filter(m=>m.moved).length}명</span><p class="hint">${nm(selO.filter(m=>m.moved))}</p>
+      <span class="hint">이동 처리는 됐는데 상대 문파 명단에 안 들어간 사람을 넣어요. 이미 있으면 건너뛰어요.</span>
+      <div class="mv-btns">${Object.keys(GUILDS).filter(k=>k!==GKEY&&S.peers[k]).map(k=>`<button class="mv-b g" data-action="mBulkYes" data-k="padd" data-g="${k}"><b>${esc(GUILDS[k].name)} 문파</b><small>${S.peers[k].owner?'명단에 추가':'누르면 로그인 후 추가'}</small></button>`).join('')}</div>
+      <div class="row"><button class="btn small" data-action="mBulk" data-k="">취소</button></div></div>`
     :K==='back'&&selO.length?`<div class="confirm">${nm(selO)} · <b>${selO.length}명</b>을 복귀시킬까요? <button class="btn small primary" data-action="mBulkYes" data-k="back">복귀</button><button class="btn small" data-action="mBulk" data-k="">취소</button></div>`
     :K==='del'?`<div class="confirm">${nm(sel)} · <b>${sel.length}명</b>을 명단에서 지울까요? 지금까지의 출석 기록도 통계에서 빠져요. 기록을 남기려면 '탈퇴'를 쓰세요. <button class="btn small danger" data-action="mBulkYes" data-k="del">${sel.length}명 삭제</button><button class="btn small" data-action="mBulk" data-k="">취소</button></div>`:'';
   const part=(n)=>n!==sel.length&&n?' '+n:'';
   const bb=(k,l,n,dis,cls='')=>`<button class="bk${cls}" data-action="mBulk" data-k="${k}" aria-pressed="${K===k}"${dis?' disabled':''}><span class="bi" aria-hidden="true">${l[0]}</span>${l[1]}${part(n)}</button>`;
   const bulk=sel.length?`<div class="bulkwrap"><div class="bulkbar"><span class="bsel"><b class="num">${sel.length}</b>명 선택</span><button class="btn small" data-action="mSelNone">선택 해제</button><span class="grow"></span>
-      <div class="bgroup" role="group" aria-label="선택한 문파원 처리">${bb('leave',['☾','휴식'],selA.length,!selA.length)}${bb('out',['↩','탈퇴'],selA.length,!selA.length)}${bb('move',['➜','이동'],selA.length,!selA.length)}${selO.length?bb('back',['↺','복귀'],selO.length,false):''}${bb('del',['✕','삭제'],sel.length,false,' danger')}</div></div>${bulkForm}</div>`:'';
+      <div class="bgroup" role="group" aria-label="선택한 문파원 처리">${bb('leave',['☾','휴식'],selA.length,!selA.length)}${bb('out',['↩','탈퇴'],selA.length,!selA.length)}${bb('move',['➜','이동'],selA.length,!selA.length)}${selO.length?bb('back',['↺','복귀'],selO.length,false):''}${feat('move')&&S.isOwner&&selO.some(m=>m.moved)&&Object.keys(GUILDS).some(k=>k!==GKEY&&S.peers[k])?bb('padd',['⇢','다른 문파에 추가'],selO.filter(m=>m.moved).length,false):''}${bb('del',['✕','삭제'],sel.length,false,' danger')}</div></div>${bulkForm}</div>`:'';
   const mc=mtCur('mem',['list','add'],'list');
   return `<div class="col mt-host">${joinFixBar()}${renderCare()}${mtBar('mem',[['list',`명단 ${F==='active'?cnt.active:list.length}`],['add','추가 · 도움말']],mc)}
     <div class="panel"${msA(mc,'add')}><h2>문파원 추가</h2>
@@ -3258,6 +3262,11 @@ async function peerAddMembers(g,list){const P=S.peers[g];const res={add:0,back:0
     else{await setDoc(fdoc(fcol(P.fs,'members')),{name:m.name,role:base,active:true,joinedAt:t,createdAt:Date.now(),createdBy:myName(),movedFrom:from,...extra});res.add++}}
   try{await setDoc(fdoc(fcol(P.fs,'logs')),{type:'act',area:'문파원',what:'다른 문파에서 이동',detail:`${from} → ${GUILDS[g].name} · ${list.map(m=>m.name).join(', ').slice(0,280)}`,by:myName(),email:(S.authUser&&S.authUser.email)||'',at:Date.now()})}catch(_){}
   return res}
+/* 다른 문파 DB에 admin으로 연결돼 있는지 확인하고, 아니면 로그인 창을 띄워 연결될 때까지 기다려요 */
+async function ensurePeer(g){const P=S.peers[g];if(!P||!P.auth)return false;if(P.owner)return true;
+  toast(`${GUILDS[g].name} 문파 admin 계정으로 로그인해 주세요`);await peerLogin(g);
+  for(let i=0;i<40&&!P.owner;i++){await new Promise(r=>setTimeout(r,250));if(P.user===null&&i>8)break}
+  if(!P.owner){toast(P.user?`${P.user.email||'이 계정'}은 ${GUILDS[g].name} admin이 아니에요. 처리하지 않았어요`:`${GUILDS[g].name}에 연결되지 않아 처리하지 않았어요`);return false}return true}
 async function peerLogin(k){const P=S.peers[k];if(!P||!P.auth)return;const pv=new GoogleAuthProvider();pv.setCustomParameters({prompt:'select_account'});
   try{await signInWithPopup(P.auth,pv)}catch(e){const c=e&&e.code;if(c==='auth/unauthorized-domain')toast(`${P.name} Firebase 승인된 도메인에 이 사이트 주소를 추가해 주세요`);else if(c!=='auth/popup-closed-by-user'&&c!=='auth/cancelled-popup-request'){console.error(e);toast('로그인하지 못했어요. 팝업 차단을 확인해 주세요')}}}
 function gaLists(){const keys=Object.keys(GUILDS),L={};L[GKEY]=S.admins;for(const k of keys)if(k!==GKEY)L[k]=S.peers[k]&&S.peers[k].owner?S.peers[k].admins:null;return L}
@@ -4522,10 +4531,16 @@ document.addEventListener('click',e=>{
       if(isLocked(from)||(to&&isLocked(to))){toast('마감된 달이 걸린 휴식은 넣을 수 없어요');return}
       guard(async()=>{for(const m of A)await S.db.doc('members/'+m.id).update({leaves:[...(m.leaves||[]),{from,to,note}]})},`${A.length}명에게 휴식을 등록했어요`,{area:'문파원',what:'휴식 등록',detail:`${names(A)} ${from}~${to||'미정'}`}).then(done);return}
     if(k==='out'){if(!A.length)return;guard(async()=>{for(const m of A)await S.db.doc('members/'+m.id).update({active:false,moved:false,movedTo:'',leftAt:todayStr()})},`${A.length}명을 탈퇴 처리했어요`,{area:'문파원',what:'탈퇴 처리',detail:names(A)}).then(done);return}
+    if(k==='move'&&!b.dataset.ok){const g0=b.dataset.g||'';if(A.length&&g0&&GUILDS[g0]&&feat('move')&&S.isOwner&&S.peers[g0]&&!S.peers[g0].owner){
+        if(S.mvBusy)return;S.mvBusy=true;ensurePeer(g0).then(ok=>{S.mvBusy=false;if(ok){render();const nb=document.querySelector(`[data-action=mBulkYes][data-k=move][data-g="${g0}"]`);if(nb){nb.dataset.ok='1';nb.click()}else toast('연결됐어요. 이동 버튼을 다시 눌러 주세요')}});return}}
     if(k==='move'){if(!A.length)return;const pmsg=[];const g0=b.dataset.g||'';const peers=g0&&GUILDS[g0]&&feat('move')&&S.isOwner&&S.peers[g0]&&S.peers[g0].owner?[g0]:[];
       const to=(b.dataset.etc?($('#bkMove')?.value||''):(b.dataset.to||'')).trim().slice(0,30);if(b.dataset.etc&&!to){toast('이동한 곳을 적어 주세요');return}S.mvEtc=false;
       guard(async()=>{for(const m of A)await S.db.doc('members/'+m.id).update({active:false,moved:true,movedTo:to,movedAt:todayStr()});
         for(const g of peers){const r=await peerAddMembers(g,A);pmsg.push(`${GUILDS[g].name} 명단에 새로 ${r.add}명${r.back?` · 다시 활동 ${r.back}명`:''}${r.skip?` · 이미 있음 ${r.skip}명`:''}`)}},null,{area:'문파원',what:'이동 처리',detail:`${names(A)}${to?' → '+to:''}`}).then(ok=>{if(ok)toast(`${A.length}명을 이동 처리했어요${pmsg.length?' · '+pmsg.join(' · '):''}`);done(ok)});return}
+    if(k==='padd'){const g=b.dataset.g,M=O.filter(m=>m.moved);if(!M.length||!GUILDS[g]||S.mvBusy)return;S.mvBusy=true;
+      ensurePeer(g).then(ok=>{if(!ok){S.mvBusy=false;return}let r;
+        guard(async()=>{r=await peerAddMembers(g,M);for(const m of M)if(!m.movedTo)await S.db.doc('members/'+m.id).update({movedTo:GUILDS[g].name+' 문파'})},null,{area:'문파원',what:'다른 문파 명단에 추가',detail:`${GUILDS[g].name} · ${names(M)}`})
+        .then(ok2=>{S.mvBusy=false;if(ok2)toast(`${GUILDS[g].name} 명단에 새로 ${r.add}명${r.back?` · 다시 활동 ${r.back}명`:''}${r.skip?` · 이미 있음 ${r.skip}명`:''}`);done(ok2)})});return}
     if(k==='back'){if(!O.length)return;guard(async()=>{for(const m of O)await S.db.doc('members/'+m.id).update(rejoinUpd(m))},`${O.length}명이 복귀했어요`,{area:'문파원',what:'복귀',detail:O.map(m=>m.name+(m.moved?' (이동에서)':' (탈퇴에서)')).join(', ').slice(0,300)}).then(done);return}
     if(k==='del'){if(!sel.length)return;guard(async()=>{for(const m of sel){await S.db.doc('members/'+m.id).delete();if(S.pwh&&S.pwh[m.id])try{await S.db.doc('pwh/'+m.id).delete()}catch(_){}}},`${sel.length}명을 명단에서 지웠어요`,{area:'문파원',what:'문파원 삭제',detail:names(sel)}).then(done);return}
     return}
