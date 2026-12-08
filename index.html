@@ -1302,7 +1302,7 @@ nav.tabs[hidden]{display:none}
 .sk-pick{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px;padding:8px;border-radius:10px;background:var(--sunken)}
 .sk-b{padding:3px 10px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--muted);font:inherit;font-size:13px;font-weight:700;cursor:pointer}
 .sk-b.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
-.pw-in{display:inline-flex;align-items:center;gap:4px}.pw-in input{width:110px;text-align:right}.pw-in small{color:var(--muted)}
+.pw-in{display:inline-flex;align-items:center;gap:4px}.pw-in input{width:130px;text-align:right}.pw-in small{color:var(--muted)}
 tr.stale td{opacity:.55}tr.stale td:first-child{opacity:1}
 .pw-prev tr.bad td{color:var(--muted)}
 .pw-paste summary{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;cursor:pointer;list-style:none}.pw-paste summary h2{margin:0;white-space:nowrap}
@@ -1897,7 +1897,21 @@ const FEATS=[['extra','추가 진행 · 보너스 점수','정규 일정 밖 추
 function feat(k){const f=S.config.features;return !(f&&typeof f==='object'&&f[k]===false)}
 const SKILLS=['절명','연타','강타','파멸','저격','척살','제압','기만','헌신','강인','기동','주술'];
 const powOf=m=>typeof m.power==='number'&&isFinite(m.power)&&m.power>0?m.power:null;
-function fmtPow(v){if(v==null)return '–';if(v>=10000){const e=Math.floor(v/10000),r=Math.round(v%10000);return e+'억'+(r?' '+r.toLocaleString()+'만':'')}return (Math.round(v*10)/10).toLocaleString()+'만'}
+/* 전투력은 '만' 단위 숫자로 저장 (소수 4자리까지 = 일 단위 정확값). 일 단위가 정확한 값이면 끝자리까지 보여줘요 */
+const powU=v=>Math.round(v*10000);const powExact=v=>Math.abs(v*10000-powU(v))<1e-6&&powU(v)%10000!==0;
+const pow4=v=>Math.round(v*10000)/10000;
+const fmtPowIn=v=>v==null?'':powU(v).toLocaleString();
+/* '32,154,321' '3215만 4321' '3억 2154만 4321' '3215.4321만' '3215'(10만 미만은 만 단위) → 만 단위 */
+function parsePowStr(s){s=String(s||'').replace(/(?<=\d),(?=\d)/g,'').replace(/\s+/g,' ').trim();if(!s)return null;let v=null,m;
+  if(m=s.match(/(\d+(?:\.\d+)?)\s*억(?:\s*(\d+(?:\.\d+)?)\s*만)?(?:\s*(\d{1,4})(?!\d))?/))v=+m[1]*10000+(m[2]?+m[2]:0)+(m[2]&&m[3]?+m[3]/10000:0);
+  else if(m=s.match(/(\d+(?:\.\d+)?)\s*만(?:\s*(\d{1,4})(?!\d))?/))v=+m[1]+(m[2]?+m[2]/10000:0);
+  else if(m=s.match(/\d+(?:\.\d+)?/)){const n=+m[0];v=n>=100000?n/10000:n}
+  return v!=null&&v>0&&v<10000000?pow4(v):null}
+function fmtPow(v){if(v==null)return '–';if(powExact(v)){const u=Math.abs(powU(v)),e=Math.floor(u/1e8),mn=Math.floor(u%1e8/1e4),w=u%1e4;
+    return (v<0?'-':'')+[e?e+'억':'',mn?mn.toLocaleString()+'만':'',w?w.toLocaleString():''].filter(Boolean).join(' ')}
+  return fmtPowS(v)}
+/* 짧게 (만 단위 반올림): 파티·도술 목록·통계용 */
+function fmtPowS(v){if(v==null)return '–';if(v>=10000){const e=Math.floor(v/10000),r=Math.round(v%10000);return e+'억'+(r?' '+r.toLocaleString()+'만':'')}return (Math.round(v*10)/10).toLocaleString()+'만'}
 const daysAgo=d=>d?Math.max(0,Math.round((parseD(gameDay())-parseD(d))/864e5)):null;
 function skillChips(list,cls){return (list||[]).filter(x=>SKILLS.includes(x)).map(x=>`<span class="sk${cls?' '+cls:''}">${esc(x)}</span>`).join('')}
 const PERMS=[['check','출석 체크','회차 만들기·체크·삭제'],['notice','공지','문파 공지·규정 쓰기·고치기'],['members','명단','문파원 추가·휴식·메모'],['manage','경고·정산','경고·월 마감·지급·구매 기록']];
@@ -2382,9 +2396,9 @@ function renderParty(){if(!S.ready)return loading;
   const T=ptState(),act=activeMembers(S.members).slice().sort((a,b)=>(powOf(b)||-1)-(powOf(a)||-1)||nameCmp(a.name,b.name));
   const opts=activeContents().map(c=>`<option value="${c.k}"${c.k===T.k?' selected':''}>${esc(c.name)}</option>`).join('');
   const pick=T.pick,mOf=id=>S.members.find(m=>m.id===id)||{name:'?'};
-  const chip=(id,where)=>{const m=mOf(id),pw=powOf(m);return `<button class="ptm${pick===id?' on':''}" draggable="true" data-action="ptPick" data-mid="${esc(id)}" aria-pressed="${pick===id}"><span class="n">${T.pin[id]!=null?'📌 ':''}${esc(m.name)}</span><span class="meta"><span class="num hint">${pw?fmtPow(pw):'–'}</span>${skillChips((m.skills||[]).slice(0,2),'xs')}</span></button>`};
+  const chip=(id,where)=>{const m=mOf(id),pw=powOf(m);return `<button class="ptm${pick===id?' on':''}" draggable="true" data-action="ptPick" data-mid="${esc(id)}" aria-pressed="${pick===id}"><span class="n">${T.pin[id]!=null?'📌 ':''}${esc(m.name)}</span><span class="meta"><span class="num hint">${pw?fmtPowS(pw):'–'}</span>${skillChips((m.skills||[]).slice(0,2),'xs')}</span></button>`};
   const G=T.groups;
-  const groups=G?`<div class="ptg">${G.map((g,i)=>{const sum=ptSum(g),n=g.filter(id=>powOf(mOf(id))).length;return `<div class="ptbox ptdrop${g.length>T.size?' over':''}" data-drop="${i}"><div class="ptbox-h"><b>${i+1}파티</b><span class="tag${g.length>T.size?' no':''}">${g.length}/${T.size}명</span><span class="grow"></span><button class="btn small ptx" data-action="ptDelG" data-g="${i}" title="이 파티 지우기 (사람은 대기로)" aria-label="${i+1}파티 지우기">✕</button></div><div class="hint pt-sumline">합계 ${fmtPow(sum)}${n?` · 평균 ${fmtPow(Math.round(sum/n))}`:''}</div>
+  const groups=G?`<div class="ptg">${G.map((g,i)=>{const sum=ptSum(g),n=g.filter(id=>powOf(mOf(id))).length;return `<div class="ptbox ptdrop${g.length>T.size?' over':''}" data-drop="${i}"><div class="ptbox-h"><b>${i+1}파티</b><span class="tag${g.length>T.size?' no':''}">${g.length}/${T.size}명</span><span class="grow"></span><button class="btn small ptx" data-action="ptDelG" data-g="${i}" title="이 파티 지우기 (사람은 대기로)" aria-label="${i+1}파티 지우기">✕</button></div><div class="hint pt-sumline">합계 ${fmtPowS(sum)}${n?` · 평균 ${fmtPowS(Math.round(sum/n))}`:''}</div>
       <div class="ptms">${g.map(id=>chip(id)).join('')||'<span class="hint">비어 있어요</span>'}</div></div>`}).join('')}
       <div class="ptbox bench ptdrop" data-drop="-1"><div class="ptbox-h"><b>대기</b><span class="hint">${T.bench.length}명 · 파티에 안 들어간 참가자</span></div><div class="ptms">${T.bench.map(id=>chip(id)).join('')||'<span class="hint">없어요</span>'}</div>
         <div class="row" style="margin-top:6px"><button class="btn small" data-action="ptAddG">+ 파티 추가</button></div></div></div>
@@ -2394,7 +2408,7 @@ function renderParty(){if(!S.ready)return loading;
   const ids=G?[...G.flat(),...T.bench]:[];
   const gOf=id=>{const i=G?G.findIndex(g=>g.includes(id)):-1;return i};
   const listV=G?`<div class="ptsum">${G.map((g,i)=>`<span class="tag${g.length>T.size?' no':''}">${i+1}파티 ${g.length}/${T.size}</span>`).join('')}${T.bench.length?`<span class="tag">대기 ${T.bench.length}</span>`:''}</div>
-    <div class="ptlist">${ids.slice().sort((a,b)=>{const x=gOf(a),y=gOf(b);return (x<0?999:x)-(y<0?999:y)||(powOf(mOf(b))||-1)-(powOf(mOf(a))||-1)}).map(id=>{const m=mOf(id),g=gOf(id);return `<div class="ptrow${g<0?' bench':''}"><span class="n">${T.pin[id]!=null?'📌 ':''}${esc(m.name)}</span><span class="num hint">${powOf(m)?fmtPow(powOf(m)):'–'}</span><span class="sks">${skillChips((m.skills||[]).slice(0,2),'xs')}</span>
+    <div class="ptlist">${ids.slice().sort((a,b)=>{const x=gOf(a),y=gOf(b);return (x<0?999:x)-(y<0?999:y)||(powOf(mOf(b))||-1)-(powOf(mOf(a))||-1)}).map(id=>{const m=mOf(id),g=gOf(id);return `<div class="ptrow${g<0?' bench':''}"><span class="n">${T.pin[id]!=null?'📌 ':''}${esc(m.name)}</span><span class="num hint">${powOf(m)?fmtPowS(powOf(m)):'–'}</span><span class="sks">${skillChips((m.skills||[]).slice(0,2),'xs')}</span>
       <select data-action="ptSet" data-mid="${esc(id)}" aria-label="${esc(m.name)} 파티">${G.map((x,i)=>`<option value="${i}"${g===i?' selected':''}>${i+1}파티</option>`).join('')}<option value="-1"${g<0?' selected':''}>대기</option></select></div>`}).join('')}</div>
     <div class="row" style="margin-top:6px"><button class="btn small" data-action="ptAddG">+ 파티 추가</button>${G.map((g,i)=>g.length?'':`<button class="btn small" data-action="ptDelG" data-g="${i}">${i+1}파티 지우기</button>`).join('')}</div>
     <p class="hint">번호를 바꾸면 바로 그 파티로 옮기고 📌 고정돼요 (자동으로 다시 나눠도 그대로).</p>`:'';
@@ -2407,7 +2421,7 @@ function renderParty(){if(!S.ready)return loading;
     <label class="f">메모 (선택)<input type="text" id="ptTitle" maxlength="30" placeholder="예: 1차 / 보스 공략조" value="${esc(T.title)}"></label>
     <details class="ptseld"${selOpen?' open':''} data-ptsel><summary><b>참가자 <span class="num">${T.sel.size}</span>명</b> <span class="hint">${selOpen?'눌러서 접기':'눌러서 고르기'}</span></summary>
     <div class="row" style="margin:6px 0"><button class="btn small" data-action="ptSelAll">전체 선택</button><button class="btn small" data-action="ptSelNone">전체 해제</button></div>
-    <div class="paygrid pt-sel">${act.map(m=>{const on=T.sel.has(m.id);return `<button class="paybtn${on?' on':''}" data-action="ptSel" data-mid="${esc(m.id)}" aria-pressed="${on}">${esc(m.name)} <small class="hint">${powOf(m)?fmtPow(powOf(m)):''}</small></button>`}).join('')}</div></details>
+    <div class="paygrid pt-sel">${act.map(m=>{const on=T.sel.has(m.id);return `<button class="paybtn${on?' on':''}" data-action="ptSel" data-mid="${esc(m.id)}" aria-pressed="${on}">${esc(m.name)} <small class="hint">${powOf(m)?fmtPowS(powOf(m)):''}</small></button>`}).join('')}</div></details>
     <div class="row" style="margin-top:10px"><button class="btn primary" data-action="ptAuto"${T.sel.size?'':' disabled'}>${G?'다시 ':''}자동으로 나누기 (${T.sel.size?Math.max(Math.ceil(T.sel.size/T.size),...Object.entries(T.pin).filter(([id])=>T.sel.has(id)).map(([,g])=>g+1)):0}파티${Object.keys(T.pin).length?` · 📌 ${Object.keys(T.pin).length}명 고정`:''})</button>${G?`<button class="btn" data-action="ptCopyCur">📋 카톡 복사</button>`:''}<button class="btn small" data-action="ptReset">처음부터</button></div>
     ${notes(['참가자를 고르고 [자동으로 나누기]를 누르면 <b>전투력이 골고루 섞이게</b> 나눠요 (센 순서대로 1→끝, 끝→1)','전투력 · 도술은 관리 → 전투력 · 도술에 적힌 값을 써요','파티는 서버에 저장하지 않아요 · 짜던 파티는 이 브라우저에만 남아요 (새로고침해도 유지, [처음부터]로 지우기)'])}
     ${vbar}${view==='list'?listV:groups}</div>`;
@@ -2670,8 +2684,7 @@ function parsePowerPaste(text){const act=activeMembers(S.members);const names=ac
   for(const raw of String(text||'').split(/\r?\n/)){const line=raw.trim();if(!line)continue;
     const lower=line.toLowerCase();const m=names.find(x=>lower.includes(String(x.name).toLowerCase()));
     let rest=m?line.replace(new RegExp(String(m.name).replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'i'),' '):line;
-    let v=null;const eok=rest.match(/(\d+(?:\.\d+)?)\s*억(?:\s*(\d+(?:[.,]\d+)?)\s*만)?/);
-    if(eok){v=+eok[1]*10000+(eok[2]?+eok[2].replace(/,/g,''):0)}else{const mm=rest.replace(/(?<=\d),(?=\d)/g,'').match(/(\d+(?:\.\d+)?)\s*(만)?/);if(mm){const n=+mm[1];v=mm[2]?n:(n>=100000?Math.round(n/10000*10)/10:n)}}
+    const v=parsePowStr(rest);
     const sk=SKILLS.filter(x=>rest.includes(x)).slice(0,SKMAX);
     out.push({line,m,v:v&&v>0&&v<10000000?v:null,sk})}
   return out}
@@ -2681,8 +2694,8 @@ function skillGroups(act,link){const ttl=`【${GUILD.name} 문파】 주력 도�
     return {x,ms,avg:vs.length?vs.reduce((a,b)=>a+b,0)/vs.length:null}});
   const none=act.filter(m=>!(m.skills||[]).length);
   const cards=G.map(g=>`<div class="skg"><div class="skg-h"><span class="sk">${g.x}</span><b class="num">${g.ms.length}명</b>${g.avg!=null?`<span class="hint num">평균 ${fmtPow(g.avg)}</span>`:''}</div>
-    ${g.ms.length?`<ol class="skg-l">${g.ms.map(m=>`<li><span class="n">${link?nmLink(m):esc(m.name)}</span><span class="num">${powOf(m)?fmtPow(powOf(m)):'<span class="dash">–</span>'}</span></li>`).join('')}</ol>`:'<p class="hint skg-e">아직 없어요</p>'}</div>`).join('');
-  S._skCopy=[ttl,'',...G.filter(g=>g.ms.length).map(g=>`[${g.x}] ${g.ms.length}명\n${g.ms.map(m=>m.name+(powOf(m)?` (${fmtPow(powOf(m))})`:'')).join(', ')}`),...(none.length?['',`도술 미입력 ${none.length}명: ${none.map(m=>m.name).join(', ')}`]:[])].join('\n');
+    ${g.ms.length?`<ol class="skg-l">${g.ms.map(m=>`<li><span class="n">${link?nmLink(m):esc(m.name)}</span><span class="num">${powOf(m)?fmtPowS(powOf(m)):'<span class="dash">–</span>'}</span></li>`).join('')}</ol>`:'<p class="hint skg-e">아직 없어요</p>'}</div>`).join('');
+  S._skCopy=[ttl,'',...G.filter(g=>g.ms.length).map(g=>`[${g.x}] ${g.ms.length}명\n${g.ms.map(m=>m.name+(powOf(m)?` (${fmtPowS(powOf(m))})`:'')).join(', ')}`),...(none.length?['',`도술 미입력 ${none.length}명: ${none.map(m=>m.name).join(', ')}`]:[])].join('\n');
   return `<div class="skg-grid">${cards}</div>${none.length?`<p class="hint">도술 미입력 ${none.length}명: ${none.map(m=>esc(m.name)).join(', ')}</p>`:''}`}
 const pwViewBar=adm=>`<div class="seg pwv" role="tablist"><button role="tab" data-action="pwView" data-k="p" aria-selected="${S.pwView!=='s'&&!(adm&&S.pwView==='g')}">사람별</button><button role="tab" data-action="pwView" data-k="s" aria-selected="${S.pwView==='s'}">도술별</button>${adm?`<button role="tab" data-action="pwView" data-k="g" aria-selected="${S.pwView==='g'}">상승 추이</button>`:''}</div>`;
 /* 전투력 기록: members.pwh=[{d,v}] (하루 1개, 최근 PWH_MAX개). 예전 값(power/powerAt)만 있으면 그걸 첫 기록으로 봐요 */
@@ -2713,7 +2726,7 @@ function pwSpark(L){if(L.length<2)return '';const W=90,H=24,t0=+parseD(L[0].d),t
 function pwhChips(m){const L=pwHist(m);if(!L.length)return '<span class="hint">기록이 없어요</span>';
   return `<span class="hint">${esc(m.name)} 기록 ${L.length}개</span> ${L.slice().reverse().map(x=>`<span class="tag pwh">${md(x.d)} <b>${fmtPow(x.v)}</b><button class="x" data-action="pwhDel" data-mid="${m.id}" data-d="${x.d}" aria-label="${md(x.d)} 기록 지우기" title="이 기록 지우기">✕</button></span>`).join(' ')}`}
 /* 직전 기록 대비 변화 (오늘 날짜는 d로 비교 기준에서 빼요) */
-function pwDelta(m,v,d){const L=pwHist(m).filter(x=>x.d!==d&&(!d||x.d<d));const p=L[L.length-1];if(!p||!v)return null;return {p,diff:Math.round((v-p.v)*10)/10,rate:(v-p.v)/p.v*100}}
+function pwDelta(m,v,d){const L=pwHist(m).filter(x=>x.d!==d&&(!d||x.d<d));const p=L[L.length-1];if(!p||!v)return null;return {p,diff:pow4(v-p.v),rate:(v-p.v)/p.v*100}}
 const pwDeltaTxt=(x,full)=>{if(!x)return '';const s=x.diff>0?'+':x.diff<0?'-':'±';const r=(x.rate>0?'+':'')+(Math.round(x.rate*10)/10)+'%';return `${full?md(x.p.d)+'보다 ':''}${s}${fmtPow(Math.abs(x.diff))} (${r})`};
 function pwDeltaCell(m){const v=powOf(m);if(!v||!m.powerAt)return '<span class="hint">–</span>';const x=pwDelta(m,v,m.powerAt);if(!x)return '<span class="hint">첫 기록</span>';
   return `<span class="${x.diff>0?'c-o':x.diff<0?'c-x':'hint'}"><b>${pwDeltaTxt(x)}</b></span><div class="hint">${md(x.p.d)} 대비</div>`}
@@ -2750,7 +2763,7 @@ function renderPwGrow(act){if(S.pwhBlocked)return `<div class="panel"><div class
     ${lv.length?`<p class="hint">휴가로 제외 ${lv.length}명: ${lv.map(m=>esc(m.name)).join(', ')}</p>`:''}
     ${pwGuildTrend(act)}
     ${notes([`계산 기간(${C.days}일) 전의 마지막 기록과 가장 최근 기록 사이의 변화를 날짜 수로 나눠 <b>하루 평균</b>을 내요. 주 평균 = 하루×7, 월 환산 = 하루×30`,`%는 비교 시작 값 기준이에요. 입력 간격이 달라도 같은 기준으로 비교돼요`,'출석률은 같은 계산 기간의 정규 출석률이에요',`계산 기간보다 기록이 짧으면 첫 기록부터 계산해요 (${PW_MIN_SPAN}일 이상일 때, '기간 짧음' 표시)`,'수습 중인 신입과 계산 기간 중 휴가였던 문파원은 빼요','이 화면은 명단 권한이 있는 운영진만 볼 수 있어요'])}</div>`}
-const pwAmt=v=>{const r=Math.round(v*10)/10;return (r>0?'+':r<0?'-':'±')+fmtPow(Math.abs(r))};
+const pwAmt=v=>{const r=powExact(v)||Math.abs(v*10000-powU(v))<1e-6?pow4(v):Math.round(v*10)/10;return (r>0?'+':r<0?'-':'±')+fmtPow(Math.abs(r))};
 const pwPct=v=>{const r=Math.round(v*100)/100;return (r>0?'+':'')+(Math.abs(r)<1?r.toFixed(2):r.toFixed(1)).replace(/\.?0+$/,'')+'%'};
 /* 큰 그래프: 날짜 축 비례, 최저·최고 표시 */
 function pwChart(L){if(L.length<2)return '';const W=560,H=150,pl=8,pr=8,pt=18,pb=22,t0=+parseD(L[0].d),t1=+parseD(L[L.length-1].d),vs=L.map(x=>x.v),lo=Math.min(...vs),hi=Math.max(...vs);
@@ -2786,7 +2799,7 @@ function renderPowerAdmin(){
       <div class="row"><button class="btn primary" data-action="pwApply">${P.filter(r=>r.m&&(r.v||r.sk.length)).length}명 적용</button><button class="btn" data-action="pwPrevX">취소</button><span class="hint">못 찾은 줄은 건너뛰어요. 도술이 적힌 줄은 도술도 바꿔요.</span></div></div>`:'';
   const rows=act.map((m,i)=>{const v=powOf(m),ag=daysAgo(m.powerAt),old=ag!=null&&ag>30,open=S.skFor===m.id;
     return `<tr${old?' class="stale"':''}><td style="text-align:left"><b>${esc(m.name)}</b></td>
-      <td><span class="pw-in"><input type="number" inputmode="decimal" id="pw-${m.id}" data-keep="0" data-action="pwIn" data-mid="${m.id}" data-i="${i}" min="0" step="0.1" value="${v??''}" placeholder="만 단위"><small>만</small></span></td>
+      <td><span class="pw-in"><input type="text" inputmode="numeric" autocomplete="off" id="pw-${m.id}" data-keep="0" data-action="pwIn" data-mid="${m.id}" data-i="${i}" value="${fmtPowIn(v)}" placeholder="예: 32,154,321"></span></td>
       <td class="hint num">${m.powerAt?`${md(m.powerAt)}${ag?` · ${ag}일 전`:' · 오늘'}`:'–'}</td>
       ${S.pwhGot||S.demo?`<td class="num">${pwDeltaCell(m)}</td>`:''}
       <td style="text-align:left"><span class="sk-row">${skillChips(m.skills)||'<span class="hint">미입력</span>'}<button class="btn small" data-action="skFor" data-mid="${m.id}" aria-expanded="${open}">${open?'닫기':'✎ 도술'}</button></span>
@@ -2794,12 +2807,12 @@ function renderPowerAdmin(){
   const nIn=act.filter(m=>powOf(m)).length,nOld=act.filter(m=>{const a=daysAgo(m.powerAt);return a!=null&&a>30}).length;
   return `<div class="col"><details class="panel pw-paste"${P?' open':''}><summary><h2>카톡에서 붙여 넣기</h2><span class="hint">"백야 152만 절명 연타"처럼 한 줄에 한 명</span></summary>
       <textarea id="pwPaste" rows="6" placeholder="백야 152만 절명 연타&#10;청풍 1억 2000만&#10;소월 98.5"></textarea>
-      <p class="hint">숫자만 쓰면 '만' 단위로 봐요 (152 → 152만). 1520000처럼 원 단위도 알아서 바꿔요. 도술 이름(${SKILLS.join('·')})을 함께 적으면 주력 도술로 들어가요.</p>
+      <p class="hint">32,154,321처럼 끝자리까지 쓰거나 3215만 4321, 3억 2154만처럼 써도 돼요. 10만보다 작은 숫자만 쓰면 '만' 단위로 봐요 (3215 → 3215만). 도술 이름(${SKILLS.join('·')})을 함께 적으면 주력 도술로 들어가요.</p>
       <div class="row"><button class="btn" data-action="pwParse">미리보기</button></div>${prev}</details>
     ${S.pwView==='s'?`<div class="panel"><div class="spread"><h2>주력 도술별 문파원</h2><span class="row">${pwViewBar(true)}<button class="btn small" data-action="skCopy">카톡 복사</button></span></div>${skillGroups(act,false)}</div>`:''}
     ${S.pwView==='g'?renderPwGrow(act):''}
     <div class="panel"${S.pwView==='s'||S.pwView==='g'?' hidden':''}><div class="spread"><h2>전투력 · 주력 도술 입력</h2><span class="row"><span class="hint">입력 ${nIn}/${act.length}명${nOld?` · 30일 넘은 기록 ${nOld}명`:''}</span>${pwViewBar(true)}</span></div>
-      <p class="hint">숫자를 쓰고 Enter를 누르면 저장되고 다음 사람으로 넘어가요. 30일이 넘은 기록은 흐리게 보여요. 주력 도술은 PvP 기준으로 최대 ${SKMAX}개까지 골라요.</p>
+      <p class="hint">전투력을 끝자리까지(예: 32154321) 쓰고 Enter를 누르면 저장되고 다음 사람으로 넘어가요. 3215만처럼 만 단위로 써도 돼요. 30일이 넘은 기록은 흐리게 보여요. 주력 도술은 PvP 기준으로 최대 ${SKMAX}개까지 골라요.</p>
       <div class="scroll tall"><table class="pw-t"><thead><tr><th style="text-align:left">닉네임</th><th>전투력</th><th>갱신</th>${S.pwhGot||S.demo?'<th>지난 입력 대비</th>':''}<th style="text-align:left">주력 도술</th></tr></thead><tbody>${rows||'<tr><td colspan="5" class="dash">활동 중인 문파원이 없어요</td></tr>'}</tbody></table></div></div></div>`;
 }
 function statPower(){
@@ -2809,10 +2822,10 @@ function statPower(){
   const G={name:m=>m.name,pw:m=>powOf(m),at:m=>m.powerAt||''};if(!S.sorts.pw)S.sorts.pw={k:'pw',d:-1};
   const sorted=applySort('pw',list,G);const vs=list.map(powOf).filter(Boolean);
   const avg=vs.length?vs.reduce((a,b)=>a+b,0)/vs.length:null;
-  const rows=sorted.map((m,i)=>{const v=powOf(m),ag=daysAgo(m.powerAt);return `<tr${ag!=null&&ag>30?' class="stale"':''}><td style="text-align:left">${S.sorts.pw.k==='pw'&&v?`<span class="hint num">${i+1}.</span> `:''}${nmLink(m)}</td><td><b class="num">${fmtPow(v)}</b></td><td style="text-align:left">${skillChips(m.skills)||'<span class="dash">–</span>'}</td><td class="hint num">${m.powerAt?`${ag?ag+'일 전':'오늘'}`:'–'}</td></tr>`}).join('');
+  const rows=sorted.map((m,i)=>{const v=powOf(m),ag=daysAgo(m.powerAt);return `<tr${ag!=null&&ag>30?' class="stale"':''}><td style="text-align:left">${S.sorts.pw.k==='pw'&&v?`<span class="hint num">${i+1}.</span> `:''}${nmLink(m)}</td><td><b class="num">${fmtPowS(v)}</b></td><td style="text-align:left">${skillChips(m.skills)||'<span class="dash">–</span>'}</td><td class="hint num">${m.powerAt?`${ag?ag+'일 전':'오늘'}`:'–'}</td></tr>`}).join('');
   return `<div class="col"><div class="tiles"><div class="tile"><span class="l">입력한 문파원</span><span class="v">${act.filter(m=>powOf(m)).length}<small>/${act.length}명</small></span><span class="l">전투력 기록이 있는 활동 문파원</span></div>
-      <div class="tile"><span class="l">${f?esc(f)+' ':''}평균 전투력</span><span class="v">${fmtPow(avg)}</span><span class="l">${vs.length}명 기준</span></div>
-      <div class="tile"><span class="l">${f?esc(f)+' ':''}최고 전투력</span><span class="v">${fmtPow(vs.length?Math.max(...vs):null)}</span><span class="l">&nbsp;</span></div></div>
+      <div class="tile"><span class="l">${f?esc(f)+' ':''}평균 전투력</span><span class="v">${fmtPowS(avg)}</span><span class="l">${vs.length}명 기준</span></div>
+      <div class="tile"><span class="l">${f?esc(f)+' ':''}최고 전투력</span><span class="v">${fmtPowS(vs.length?Math.max(...vs):null)}</span><span class="l">&nbsp;</span></div></div>
     <div class="panel"><div class="spread"><h2>주력 도술 분포</h2>${f?`<button class="btn small" data-action="pwSk" data-s="">전체 보기</button>`:'<span class="hint">도술을 누르면 그 도술 문파원만 보여요</span>'}</div>
       <div class="sk-dist">${SKILLS.map(x=>`<button class="sk-d${f===x?' on':''}" data-action="pwSk" data-s="${x}" aria-pressed="${f===x}" aria-label="${x} ${cnt[x]}명"><span class="n">${x}</span><b class="num">${cnt[x]}<small>명</small></b><span class="bar"><i style="width:${Math.round(cnt[x]/mx*100)}%"></i></span></button>`).join('')}</div></div>
     ${S.pwView==='s'?`<div class="panel"><div class="spread"><h2>주력 도술별 문파원</h2><span class="row">${pwViewBar()}${S.canWrite?'<button class="btn small" data-action="skCopy">카톡 복사</button>':''}</span></div>${skillGroups(act,true)}</div>`:''}
@@ -4108,7 +4121,7 @@ function renderMe(){
   const B=buyStats(),br=B.rows.find(x=>x.m.id===me.id);
   const leaveNow=onLeave(me,gdm),need=mrow?mrow.need:0,done=mrow?mrow.O+mrow.E+mrow.absent:0,unk=Math.max(0,need-done);
   // ---- 닉네임 바
-  const bar=`<div class="panel me-bar0 deep"><div class="me-head">${avatar(me)}<div class="me-id"><h2>${esc(me.name)} 님</h2><span class="hint">${esc(me.role||baseRole())} · ${me.joinedAt?'가입 '+esc(me.joinedAt.replace(/-/g,'.')):'처음부터 함께'}</span>${feat('power')&&(powOf(me)||(me.skills||[]).length)?`<span class="me-pw">${powOf(me)?`⚔ 전투력 <b>${fmtPow(powOf(me))}</b>`:''}${skillChips(me.skills,'lt')}</span>`:''}</div><span class="grow"></span><button class="btn small" data-action="mePickOpen" aria-expanded="${!!S.mePick}">바꾸기 ▾</button></div></div>`;
+  const bar=`<div class="panel me-bar0 deep"><div class="me-head">${avatar(me)}<div class="me-id"><h2>${esc(me.name)} 님</h2><span class="hint">${esc(me.role||baseRole())} · ${me.joinedAt?'가입 '+esc(me.joinedAt.replace(/-/g,'.')):'처음부터 함께'}</span>${feat('power')&&(powOf(me)||(me.skills||[]).length)?`<span class="me-pw">${powOf(me)?`⚔ 전투력 <b>${fmtPowS(powOf(me))}</b>`:''}${skillChips(me.skills,'lt')}</span>`:''}</div><span class="grow"></span><button class="btn small" data-action="mePickOpen" aria-expanded="${!!S.mePick}">바꾸기 ▾</button></div></div>`;
   // ---- 핵심 숫자 4개
   const bt=!br?['–','']:br.why?['대기',esc(br.why)]:[br.rank+'위',`최근 ${B.C.days}일 ${br.R}점 · 조건 충족${br.tie?' · 동점':''}`];
   // 이번 달 콘텐츠별 참여
@@ -4846,8 +4859,8 @@ document.addEventListener('change',e=>{
   else if(a==='me'){if(S.demo)S.meDemo=t.value;else{S.me=t.value;remember('me',S.me)}S.meMon='';S.meDay='';render()}
   else if(a==='month'){S.month=t.value;S.dist=null;S.pay=null;render()}
   else if(a==='mtMon'){S.mtMon=t.value;render()}
-  else if(a==='pwIn'){const m=S.members.find(x=>x.id===t.dataset.mid);if(!m)return;const raw=String(t.value).trim();const v=raw===''?null:Math.round(+raw*10)/10;
-    if(v!=null&&!(v>0&&v<10000000)){toast('전투력은 만 단위 숫자로 넣어 주세요');return}if(v===powOf(m))return;
+  else if(a==='pwIn'){const m=S.members.find(x=>x.id===t.dataset.mid);if(!m)return;const raw=String(t.value).trim();const v=raw===''?null:parsePowStr(raw);
+    if(raw!==''&&v==null){toast('전투력을 숫자로 넣어 주세요 (예: 32154321 또는 3215만 4321)');t.value=fmtPowIn(powOf(m));return}if(v===powOf(m)){t.value=fmtPowIn(v);return}
     const dx=v==null?null:pwDelta(m,v,todayStr());
     guard(v==null?pwhWrites(m,pwhNext(m,null,m.powerAt||''),{power:null,powerAt:''}):pwhWrites(m,pwhNext(m,v,todayStr()),{power:v,powerAt:todayStr()}),v==null?null:`${m.name} ${fmtPow(v)} 저장${dx?' · '+pwDeltaTxt(dx,true):' · 첫 기록'}`,{area:'전투력',what:'전투력 입력',detail:`${m.name} ${v==null?'지움':fmtPow(v)}`})}
   else if(a==='wmonth'){S.wmonth=t.value;render()}
