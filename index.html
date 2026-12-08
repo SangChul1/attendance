@@ -1573,7 +1573,7 @@ nav.tabs.mnav .ti,#opsPop .ti{display:inline-flex}nav.tabs.mnav button .ti{margi
 .nsym[hidden]{display:none}
 .nsym button{min-width:36px;min-height:36px;padding:2px 6px;border:1px solid var(--line);border-radius:8px;background:var(--surface);font-size:17px;line-height:1;cursor:pointer}
 .nsym button:hover{border-color:var(--accent)}
-.pw-sp{color:var(--accent,#5b7cfa);vertical-align:middle}.pw-slow .pw-sp{color:var(--warn)}.pwg-cfg{gap:12px;flex-wrap:wrap;margin:6px 0 10px}.pwg-cfg label{display:inline-flex;align-items:center;gap:6px}.pwg-t td{vertical-align:middle}.pwh-row{padding:6px 0}.linkish{border:0;background:none;padding:0;font:inherit;color:inherit;cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px}.tag.pwh{display:inline-flex;align-items:center;gap:4px;margin:2px}.tag.pwh .x{border:0;background:none;cursor:pointer;color:var(--muted);padding:0 2px;font-size:12px}.tag.pwh .x:hover{color:var(--warn)}
+.pw-sp{color:var(--accent,#5b7cfa);vertical-align:middle}.pw-slow .pw-sp{color:var(--warn)}.pwg-cfg{gap:12px;flex-wrap:wrap;margin:6px 0 10px}.pwg-cfg label{display:inline-flex;align-items:center;gap:6px}.pwg-t td{vertical-align:middle}.pw-det{padding:8px 4px 12px;color:var(--ink);position:sticky;left:0;max-width:calc(100vw - 72px)}.pw-det-h{margin-bottom:8px;line-height:1.7}.pw-chart{width:100%;height:150px;display:block;color:var(--accent,#8a1c1c)}.pw-ax{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:var(--muted);flex-wrap:wrap}.pw-det-t{margin-top:8px}.pw-det-t .x{border:0;background:none;cursor:pointer;color:var(--muted)}.pw-det-t .x:hover{color:var(--warn)}.pwh-row{padding:6px 0}.linkish{border:0;background:none;padding:0;font:inherit;color:inherit;cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px}.tag.pwh{display:inline-flex;align-items:center;gap:4px;margin:2px}.tag.pwh .x{border:0;background:none;cursor:pointer;color:var(--muted);padding:0 2px;font-size:12px}.tag.pwh .x:hover{color:var(--warn)}
 </style>
 </head>
 <body>
@@ -2699,50 +2699,96 @@ function pwHist(m){const L=pwRaw(m).filter(x=>x&&/^\d{4}-\d{2}-\d{2}$/.test(x.d)
   if(powOf(m)&&m.powerAt&&!L.some(x=>x.d===m.powerAt))L.push({d:m.powerAt,v:powOf(m)});
   return L.sort((a,b)=>a.d<b.d?-1:a.d>b.d?1:0)}
 function pwhNext(m,v,d){const L=pwHist(m).filter(x=>x.d!==d);if(v!=null)L.push({d,v});L.sort((a,b)=>a.d<b.d?-1:a.d>b.d?1:0);return L.slice(-PWH_MAX)}
-const pwgCfg=()=>{const c=S.config.pwg||{};return {days:[7,14,30,60].includes(+c.days)?+c.days:30,rate:isFinite(+c.rate)&&c.rate!==''&&c.rate!=null?Math.max(0,+c.rate):5}};
+const pwgCfg=()=>{const c=S.config.pwg||{};return {days:[7,14,30,60].includes(+c.days)?+c.days:30,rate:isFinite(+c.rate)&&c.rate!==''&&c.rate!=null?Math.max(0,+c.rate):5,stale:[14,30,60,90].includes(+c.stale)?+c.stale:30}};
 /* 기준일(오늘-기간) 이전의 가장 최근 기록 → 최신 기록 비교. 간격이 기간보다 길면 기간 길이로 환산 */
 function pwGrow(m,days){const L=pwHist(m);if(L.length<2)return null;const now=L[L.length-1],cut=addDays(gameDay(),-days);
-  let base=null;for(const x of L)if(x.d<=cut)base=x;if(!base||base===now)return null;
+  let base=null,short=false;for(const x of L)if(x.d<=cut)base=x;
+  if(!base&&(parseD(now.d)-parseD(L[0].d))/864e5>=PW_MIN_SPAN){base=L[0];short=true}if(!base||base===now)return null;
   const span=Math.max(1,Math.round((parseD(now.d)-parseD(base.d))/864e5));const rate=(now.v-base.v)/base.v*100;
-  return {base,now,span,diff:now.v-base.v,rate,norm:span>days?rate*days/span:rate,L}}
+  const perDay=(now.v-base.v)/span;return {base,now,span,diff:now.v-base.v,rate,perDay,mRate:perDay*30/base.v*100,L,short}}
+const PW_MIN_SPAN=7;
 function pwSpark(L){if(L.length<2)return '';const W=90,H=24,t0=+parseD(L[0].d),t1=+parseD(L[L.length-1].d)||t0+1,vs=L.map(x=>x.v),lo=Math.min(...vs),hi=Math.max(...vs);
   const pt=L.map(x=>[((+parseD(x.d)-t0)/Math.max(1,t1-t0))*(W-4)+2,hi===lo?H/2:H-2-(x.v-lo)/(hi-lo)*(H-4)]);
   return `<svg class="pw-sp" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" aria-hidden="true"><polyline fill="none" stroke="currentColor" stroke-width="1.5" points="${pt.map(p=>p[0].toFixed(1)+','+p[1].toFixed(1)).join(' ')}"/><circle cx="${pt[pt.length-1][0].toFixed(1)}" cy="${pt[pt.length-1][1].toFixed(1)}" r="2" fill="currentColor"/></svg>`}
 function pwhChips(m){const L=pwHist(m);if(!L.length)return '<span class="hint">기록이 없어요</span>';
   return `<span class="hint">${esc(m.name)} 기록 ${L.length}개</span> ${L.slice().reverse().map(x=>`<span class="tag pwh">${md(x.d)} <b>${fmtPow(x.v)}</b><button class="x" data-action="pwhDel" data-mid="${m.id}" data-d="${x.d}" aria-label="${md(x.d)} 기록 지우기" title="이 기록 지우기">✕</button></span>`).join(' ')}`}
+/* 직전 기록 대비 변화 (오늘 날짜는 d로 비교 기준에서 빼요) */
+function pwDelta(m,v,d){const L=pwHist(m).filter(x=>x.d!==d&&(!d||x.d<d));const p=L[L.length-1];if(!p||!v)return null;return {p,diff:Math.round((v-p.v)*10)/10,rate:(v-p.v)/p.v*100}}
+const pwDeltaTxt=(x,full)=>{if(!x)return '';const s=x.diff>0?'+':x.diff<0?'-':'±';const r=(x.rate>0?'+':'')+(Math.round(x.rate*10)/10)+'%';return `${full?md(x.p.d)+'보다 ':''}${s}${fmtPow(Math.abs(x.diff))} (${r})`};
+function pwDeltaCell(m){const v=powOf(m);if(!v||!m.powerAt)return '<span class="hint">–</span>';const x=pwDelta(m,v,m.powerAt);if(!x)return '<span class="hint">첫 기록</span>';
+  return `<span class="${x.diff>0?'c-o':x.diff<0?'c-x':'hint'}"><b>${pwDeltaTxt(x)}</b></span><div class="hint">${md(x.p.d)} 대비</div>`}
 function renderPwGrow(act){if(S.pwhBlocked)return `<div class="panel"><div class="spread"><h2>전투력 상승 추이</h2><span class="row">${pwViewBar(true)}</span></div><p class="readonly-note" style="color:var(--seal)">전투력 기록을 읽지 못했어요. Firebase 규칙에 <code>match /pwh/{id} { allow read, write: if can('members'); }</code> 줄을 추가해 주세요.</p></div>`;
   if(!S.pwhGot&&!S.demo)return `<div class="panel"><div class="spread"><h2>전투력 상승 추이</h2><span class="row">${pwViewBar(true)}</span></div><p class="hint">기록을 불러오는 중이에요…</p></div>`;
-  const C=pwgCfg();const ex=[],none=[],R=[];
-  const lv=[],gd=gameDay(),cut=addDays(gd,-C.days);
+  const C=pwgCfg(),gd=gameDay(),cut=addDays(gd,-C.days);const ex=[],lv=[],none=[],never=[],R=[];
+  const att=new Map(rangeStats(cut,gd).map(x=>[x.m.id,x]));
   for(const m of act){if(trialOf(m)){ex.push(m);continue}
     if(Array.isArray(m.leaves)&&m.leaves.some(l=>l&&l.from&&l.from<=gd&&(l.to||'9999-12-31')>=cut)){lv.push(m);continue}
-    const g=powOf(m)?pwGrow(m,C.days):null;if(!g){none.push(m);continue}R.push({m,g,slow:g.norm<C.rate})}
-  R.sort((a,b)=>a.g.norm-b.g.norm||nameCmp(a.m.name,b.m.name));const nSlow=R.filter(r=>r.slow).length;
-  const pct=v=>(v>0?'+':'')+(Math.round(v*10)/10)+'%';
-  const rows=R.map(r=>{const g=r.g;return `<tr${r.slow?' class="pw-slow"':''}><td style="text-align:left"><button class="linkish" data-action="pwhFor" data-mid="${r.m.id}" aria-expanded="${S.pwhFor===r.m.id}"><b>${esc(r.m.name)}</b></button>${r.slow?' <span class="tag no">느림</span>':''}</td>
-    <td class="num">${fmtPow(g.base.v)}<div class="hint">${md(g.base.d)}</div></td><td class="num">${fmtPow(g.now.v)}<div class="hint">${md(g.now.d)}</div></td>
-    <td class="num">${g.diff>0?'+':''}${fmtPow(Math.abs(g.diff)).replace(/^/,g.diff<0?'-':'')}</td>
-    <td class="num"><b>${pct(g.norm)}</b>${g.span>C.days?`<div class="hint">${g.span}일간 ${pct(g.rate)}</div>`:''}</td><td>${pwSpark(g.L)}</td></tr>${S.pwhFor===r.m.id?`<tr class="pwh-row"><td colspan="6" style="text-align:left">${pwhChips(r.m)}</td></tr>`:''}`}).join('');
+    if(!powOf(m)){never.push(m);continue}const g=pwGrow(m,C.days);if(!g){none.push(m);continue}R.push({m,g,slow:g.mRate<C.rate,a:att.get(m.id)})}
+  const avgM=R.length?R.reduce((s,r)=>s+r.g.mRate,0)/R.length:null,avgD=R.length?R.reduce((s,r)=>s+r.g.perDay,0)/R.length:null;
+  const stale=act.filter(m=>!trialOf(m)&&powOf(m)&&m.powerAt&&daysAgo(m.powerAt)>C.stale);
+  let rows=R.slice().sort((a,b)=>a.g.mRate-b.g.mRate||nameCmp(a.m.name,b.m.name));
+  rows=applySort('pwg',rows,{name:r=>r.m.name,now:r=>r.g.now.v,d:r=>r.g.perDay,w:r=>r.g.perDay,mo:r=>r.g.mRate,att:r=>r.a&&r.a.rate!=null?r.a.rate:-1});
+  const nSlow=R.filter(r=>r.slow).length;
+  const cell=(amt,pct)=>`<td class="num"><b class="${amt>0?'c-o':amt<0?'c-x':''}">${pwAmt(amt)}</b><div class="hint">${pwPct(pct)}</div></td>`;
+  const body=rows.map(r=>{const g=r.g,open=S.pwhFor===r.m.id;return `<tr${r.slow?' class="pw-slow"':''}><td style="text-align:left"><button class="linkish" data-action="pwhFor" data-mid="${r.m.id}" aria-expanded="${open}"><b>${esc(r.m.name)}</b></button>${r.slow?' <span class="tag no">느림</span>':''}<div class="hint">${md(g.base.d)}→${md(g.now.d)} · ${g.span}일${g.short?' <span title="계산 기간보다 기록이 짧아서 첫 기록부터 계산했어요">(기간 짧음)</span>':''}</div></td>
+    <td class="num">${fmtPow(g.now.v)}</td>${cell(g.perDay,g.perDay/g.base.v*100)}${cell(g.perDay*7,g.perDay*7/g.base.v*100)}${cell(g.perDay*30,g.mRate)}
+    <td class="num">${r.a&&r.a.rate!=null?pct(r.a.rate):'–'}</td><td>${pwSpark(g.L)}</td></tr>${open?`<tr class="pwh-row"><td colspan="7" style="text-align:left">${pwDetail(r.m,{avgM,avgD,C,a:r.a})}</td></tr>`:''}`}).join('');
   const days=[7,14,30,60].map(d=>`<option value="${d}"${d===C.days?' selected':''}>${d}일</option>`).join('');
+  const stl=[14,30,60,90].map(d=>`<option value="${d}"${d===C.stale?' selected':''}>${d}일</option>`).join('');
   return `<div class="panel"><div class="spread"><h2>전투력 상승 추이</h2><span class="row">${pwViewBar(true)}</span></div>
-    <div class="row pwg-cfg"><label>비교 기간 <select id="pwgDays" data-keep="0">${days}</select></label><label>느림 기준 <span class="pw-in"><input type="number" id="pwgRate" data-keep="0" min="0" max="100" step="0.5" value="${C.rate}"><small>% 미만</small></span></label>${can('manage')?'<button class="btn small" data-action="pwgSave">저장</button>':'<span class="hint">기준 저장은 운영진(관리 권한)만 할 수 있어요</span>'}</div>
-    <div class="tiles"><div class="tile"><span class="l">상승 느림</span><span class="v">${nSlow}<small>/${R.length}명</small></span><span class="l">${C.days}일 상승률 ${C.rate}% 미만</span></div>
-      <div class="tile"><span class="l">기록 부족</span><span class="v">${none.length}<small>명</small></span><span class="l">${C.days}일 전 기록이 없음</span></div>
-      <div class="tile"><span class="l">제외</span><span class="v">${ex.length+lv.length}<small>명</small></span><span class="l">수습 중 ${ex.length} · 기간 중 휴가 ${lv.length}</span></div></div>
-    <div class="scroll tall"><table class="pwg-t"><thead><tr><th style="text-align:left">닉네임</th><th>이전</th><th>현재</th><th>상승</th><th>${C.days}일 상승률</th><th>추이</th></tr></thead><tbody>${rows||`<tr><td colspan="6" class="dash">비교할 수 있는 기록이 아직 없어요</td></tr>`}</tbody></table></div>
-    ${none.length?`<p class="hint">기록 부족 ${none.length}명: ${none.map(m=>`<button class="linkish" data-action="pwhFor" data-mid="${m.id}">${esc(m.name)}</button>`).join(', ')}</p>`:''}
-    ${S.pwhFor&&none.some(m=>m.id===S.pwhFor)?`<div class="pwh-row">${pwhChips(none.find(m=>m.id===S.pwhFor))}</div>`:''}
+    <div class="row pwg-cfg"><label>계산 기간 <select id="pwgDays" data-keep="0">${days}</select></label><label>느림 기준 월 <span class="pw-in"><input type="number" id="pwgRate" data-keep="0" min="0" max="100" step="0.5" value="${C.rate}"><small>% 미만</small></span></label><label>오래된 기록 <select id="pwgStale" data-keep="0">${stl}</select></label>${can('manage')?'<button class="btn small" data-action="pwgSave">저장</button>':'<span class="hint">기준 저장은 운영진(관리 권한)만 할 수 있어요</span>'}</div>
+    <div class="tiles"><div class="tile"><span class="l">문파 평균 (월 환산)</span><span class="v">${avgM==null?'–':pwPct(avgM)}</span><span class="l">${avgD==null?'':`하루 ${pwAmt(avgD)} · 주 ${pwAmt(avgD*7)} · 월 ${pwAmt(avgD*30)}`}</span></div>
+      <div class="tile"><span class="l">상승 느림</span><span class="v">${nSlow}<small>/${R.length}명</small></span><span class="l">월 환산 ${C.rate}% 미만</span></div>
+      <div class="tile"><span class="l">오래된 기록</span><span class="v">${stale.length}<small>명</small></span><span class="l">${C.stale}일 넘게 새 입력 없음${never.length?` · 한 번도 입력 안 함 ${never.length}명`:''}</span></div>
+      <div class="tile"><span class="l">비교 안 됨</span><span class="v">${none.length+never.length+ex.length+lv.length}<small>명</small></span><span class="l">기록 부족 ${none.length} · 입력 안 함 ${never.length} · 수습 ${ex.length} · 휴가 ${lv.length}</span></div></div>
+    <h3 class="sec-title">상승률 순위 <span class="hint">이름을 누르면 그래프·기록·평균 비교가 펼쳐져요</span></h3>
+    <div class="scroll tall"><table class="pwg-t"><thead><tr>${sortTh('pwg','name','닉네임',true)}${sortTh('pwg','now','현재')}${sortTh('pwg','d','하루 평균')}${sortTh('pwg','w','주 평균')}${sortTh('pwg','mo','월 환산')}${sortTh('pwg','att','출석률')}<th>추이</th></tr></thead><tbody>${body||`<tr><td colspan="7" class="dash">비교할 수 있는 기록이 아직 없어요</td></tr>`}</tbody></table></div>
+    ${stale.length?`<p class="hint"><b>${C.stale}일 넘게 새 입력 없음</b> ${stale.length}명: ${stale.sort((a,b)=>a.powerAt<b.powerAt?-1:1).map(m=>`${esc(m.name)}(${md(m.powerAt)})`).join(', ')}</p>`:''}
+    ${never.length?`<p class="hint"><b>한 번도 입력 안 함</b> ${never.length}명: ${never.map(m=>esc(m.name)).join(', ')}</p>`:''}
+    ${none.length?`<p class="hint"><b>기록 부족</b> (기록 간격 ${PW_MIN_SPAN}일 미만이거나 최근 기록이 계산 기간 전) ${none.length}명: ${none.map(m=>`<button class="linkish" data-action="pwhFor" data-mid="${m.id}">${esc(m.name)}</button>`).join(', ')}</p>`:''}
+    ${S.pwhFor&&none.some(m=>m.id===S.pwhFor)?`<div class="pwh-row">${pwDetail(none.find(m=>m.id===S.pwhFor),{avgM,avgD,C,a:att.get(S.pwhFor)})}</div>`:''}
     ${lv.length?`<p class="hint">휴가로 제외 ${lv.length}명: ${lv.map(m=>esc(m.name)).join(', ')}</p>`:''}
-    ${notes([`${C.days}일 전 이전의 마지막 기록과 가장 최근 기록을 비교해요`,`기록 간격이 ${C.days}일보다 길면 ${C.days}일 기준으로 환산해요 (예: 60일간 +10% → 30일 +5%)`,'전투력을 입력할 때마다 날짜별로 기록이 쌓여요 (하루에 여러 번 고치면 마지막 값만)','상승률 낮은 순으로 보여요. 이름을 누르면 날짜별 기록을 보고 잘못 넣은 기록을 지울 수 있어요','값이 그대로여도 카톡 붙여 넣기로 다시 넣으면 오늘 날짜로 기록돼요 (상승 0%로 비교됨)','비교 기간 중 휴가였던 문파원은 빼요'])}</div>`}
+    ${pwGuildTrend(act)}
+    ${notes([`계산 기간(${C.days}일) 전의 마지막 기록과 가장 최근 기록 사이의 변화를 날짜 수로 나눠 <b>하루 평균</b>을 내요. 주 평균 = 하루×7, 월 환산 = 하루×30`,`%는 비교 시작 값 기준이에요. 입력 간격이 달라도 같은 기준으로 비교돼요`,'출석률은 같은 계산 기간의 정규 출석률이에요',`계산 기간보다 기록이 짧으면 첫 기록부터 계산해요 (${PW_MIN_SPAN}일 이상일 때, '기간 짧음' 표시)`,'수습 중인 신입과 계산 기간 중 휴가였던 문파원은 빼요','이 화면은 명단 권한이 있는 운영진만 볼 수 있어요'])}</div>`}
+const pwAmt=v=>{const r=Math.round(v*10)/10;return (r>0?'+':r<0?'-':'±')+fmtPow(Math.abs(r))};
+const pwPct=v=>{const r=Math.round(v*100)/100;return (r>0?'+':'')+(Math.abs(r)<1?r.toFixed(2):r.toFixed(1)).replace(/\.?0+$/,'')+'%'};
+/* 큰 그래프: 날짜 축 비례, 최저·최고 표시 */
+function pwChart(L){if(L.length<2)return '';const W=560,H=150,pl=8,pr=8,pt=18,pb=22,t0=+parseD(L[0].d),t1=+parseD(L[L.length-1].d),vs=L.map(x=>x.v),lo=Math.min(...vs),hi=Math.max(...vs);
+  const X=d=>pl+((+parseD(d)-t0)/Math.max(1,t1-t0))*(W-pl-pr),Y=v=>hi===lo?(pt+H-pb)/2:pt+(hi-v)/(hi-lo)*(H-pt-pb);
+  const pts=L.map(x=>[X(x.d),Y(x.v)]);
+  return `<svg class="pw-chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="전투력 변화 그래프">
+    <line x1="${pl}" x2="${W-pr}" y1="${H-pb}" y2="${H-pb}" stroke="var(--line)"/>
+    <polyline fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke" points="${pts.map(p=>p[0].toFixed(1)+','+p[1].toFixed(1)).join(' ')}"/>
+    ${pts.map((p,i)=>`<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="3" fill="currentColor"><title>${md(L[i].d)} ${fmtPow(L[i].v)}</title></circle>`).join('')}</svg>
+    <div class="pw-ax"><span>${md(L[0].d)} · ${fmtPow(L[0].v)}</span><span>최저 ${fmtPow(lo)} · 최고 ${fmtPow(hi)}</span><span>${md(L[L.length-1].d)} · ${fmtPow(L[L.length-1].v)}</span></div>`}
+function pwDetail(m,X){const L=pwHist(m),g=pwGrow(m,X.C.days);
+  const cmp=g&&X.avgM!=null?(()=>{const d=g.mRate-X.avgM;return `월 환산 <b>${pwPct(g.mRate)}</b> · 문파 평균 ${pwPct(X.avgM)}보다 <b class="${d>=0?'c-o':'c-x'}">${Math.abs(Math.round(d*10)/10)}%p ${d>=0?'빠름':'느림'}</b>`})():'';
+  const a=X.a;const at=a?`출석률 <b>${a.rate!=null?pct(a.rate):'–'}</b> (참여 ${a.O} · 불참 ${a.X}${a.E?` · 사전공지 ${a.E}`:''}, 최근 ${X.C.days}일)`:'';
+  const tb=L.map((x,i)=>{const p=L[i-1];const gap=p?Math.max(1,Math.round((parseD(x.d)-parseD(p.d))/864e5)):null;const df=p?x.v-p.v:null;
+    return `<tr><td>${md(x.d)}</td><td class="num">${fmtPow(x.v)}</td><td class="num">${p?`<span class="${df>0?'c-o':df<0?'c-x':''}">${pwAmt(df)}</span> <span class="hint">${pwPct(df/p.v*100)}</span>`:'<span class="hint">첫 기록</span>'}</td><td class="num">${gap?gap+'일':'–'}</td><td class="num">${gap?pwAmt(df/gap):'–'}</td>
+      <td><button class="x" data-action="pwhDel" data-mid="${m.id}" data-d="${x.d}" aria-label="${md(x.d)} 기록 지우기" title="이 기록 지우기">✕</button></td></tr>`}).reverse().join('');
+  return `<div class="pw-det"><div class="pw-det-h">${[cmp,at].filter(Boolean).join('<br>')}</div>${pwChart(L)}
+    <div class="scroll"><table class="pw-det-t"><thead><tr><th>날짜</th><th>전투력</th><th>직전 대비</th><th>간격</th><th>하루 평균</th><th></th></tr></thead><tbody>${tb}</tbody></table></div>
+    <p class="hint">✕를 두 번 누르면 그 기록을 지워요</p></div>`}
+/* 문파 전체: 월말마다 각자 그때까지의 마지막 기록으로 합계·평균 (기록 있는 사람만) */
+function pwGuildTrend(act){const gd=gameDay();const pts=[];for(let i=5;i>=1;i--){const d=parseD(gd);d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()-i+1);d.setUTCDate(0);pts.push(iso(d))}pts.push(gd);
+  const H=act.map(m=>pwHist(m));const at=(L,d)=>{let v=null;for(const x of L){if(x.d<=d)v=x.v;else break}return v};
+  const row=pts.map((d,i)=>{let s=0,n=0,c0=0,c1=0,cn=0;for(const L of H){const v=at(L,d);if(v){s+=v;n++;if(i){const p=at(L,pts[i-1]);if(p&&p!==v||p&&L.some(x=>x.d>pts[i-1]&&x.d<=d)){c0+=p;c1+=v;cn++}}}}return {d,s,n,avg:n?s/n:0,c0,c1,cn}}).filter(r=>r.n);
+  if(row.length<2)return '';
+  return `<h3 class="sec-title">문파 전체 추이 <span class="hint">월말 기준, 그때까지 입력된 값으로 계산</span></h3>
+    <div class="scroll"><table class="pw-det-t"><thead><tr><th>기준일</th><th>기록 있는 인원</th><th>총합</th><th>평균</th><th>1인 평균 상승</th></tr></thead><tbody>${row.map((r,i)=>{const p=row[i-1];const df=r.cn?(r.c1-r.c0)/r.cn:null;
+      return `<tr><td>${md(r.d)}${r.d===gd?' (오늘)':''}</td><td class="num">${r.n}명</td><td class="num">${fmtPow(Math.round(r.s))}</td><td class="num">${fmtPow(Math.round(r.avg*10)/10)}</td><td class="num">${p&&df!=null?`<span class="${df>0?'c-o':df<0?'c-x':''}">${pwAmt(df)}</span> <span class="hint">${pwPct((r.c1-r.c0)/r.c0*100)} · ${r.cn}명</span>`:'–'}</td></tr>`}).join('')}</tbody></table></div>
+    <p class="hint">1인 평균 상승은 그 사이에 새로 입력한 사람만 같은 사람끼리 비교해요. 처음 기록을 넣은 사람이 늘면 총합·평균은 같이 변해요.</p>`}
 function renderPowerAdmin(){
   const act=activeMembers(S.members).slice().sort((a,b)=>nameCmp(a.name,b.name,nameMode()));const gd=gameDay();
   const P=S.pwPrev;
-  const prev=P?`<div class="pw-prev"><div class="scroll"><table><thead><tr><th style="text-align:left">붙여 넣은 줄</th><th>문파원</th><th>전투력</th><th>도술</th></tr></thead><tbody>${P.map(r=>`<tr class="${r.m&&(r.v||r.sk.length)?'':'bad'}"><td style="text-align:left">${esc(r.line)}</td><td>${r.m?esc(r.m.name):'<span class="tag no">못 찾음</span>'}</td><td>${r.v?fmtPow(r.v):'–'}</td><td>${skillChips(r.sk)||'–'}</td></tr>`).join('')}</tbody></table></div>
+  const prev=P?`<div class="pw-prev"><div class="scroll"><table><thead><tr><th style="text-align:left">붙여 넣은 줄</th><th>문파원</th><th>전투력</th><th>지난 입력 대비</th><th>도술</th></tr></thead><tbody>${P.map(r=>`<tr class="${r.m&&(r.v||r.sk.length)?'':'bad'}"><td style="text-align:left">${esc(r.line)}</td><td>${r.m?esc(r.m.name):'<span class="tag no">못 찾음</span>'}</td><td>${r.v?fmtPow(r.v):'–'}</td><td>${(()=>{if(!r.m||!r.v)return '–';const x=pwDelta(r.m,r.v,todayStr());return x?`<span class="${x.diff>0?'c-o':x.diff<0?'c-x':'hint'}">${pwDeltaTxt(x,true)}</span>`:'<span class="hint">첫 기록</span>'})()}</td><td>${skillChips(r.sk)||'–'}</td></tr>`).join('')}</tbody></table></div>
       <div class="row"><button class="btn primary" data-action="pwApply">${P.filter(r=>r.m&&(r.v||r.sk.length)).length}명 적용</button><button class="btn" data-action="pwPrevX">취소</button><span class="hint">못 찾은 줄은 건너뛰어요. 도술이 적힌 줄은 도술도 바꿔요.</span></div></div>`:'';
   const rows=act.map((m,i)=>{const v=powOf(m),ag=daysAgo(m.powerAt),old=ag!=null&&ag>30,open=S.skFor===m.id;
     return `<tr${old?' class="stale"':''}><td style="text-align:left"><b>${esc(m.name)}</b></td>
       <td><span class="pw-in"><input type="number" inputmode="decimal" id="pw-${m.id}" data-keep="0" data-action="pwIn" data-mid="${m.id}" data-i="${i}" min="0" step="0.1" value="${v??''}" placeholder="만 단위"><small>만</small></span></td>
       <td class="hint num">${m.powerAt?`${md(m.powerAt)}${ag?` · ${ag}일 전`:' · 오늘'}`:'–'}</td>
+      ${S.pwhGot||S.demo?`<td class="num">${pwDeltaCell(m)}</td>`:''}
       <td style="text-align:left"><span class="sk-row">${skillChips(m.skills)||'<span class="hint">미입력</span>'}<button class="btn small" data-action="skFor" data-mid="${m.id}" aria-expanded="${open}">${open?'닫기':'✎ 도술'}</button></span>
         ${open?`<div class="sk-pick">${SKILLS.map(x=>{const on=(m.skills||[]).includes(x);return `<button class="sk-b${on?' on':''}" data-action="skT" data-mid="${m.id}" data-s="${x}" aria-pressed="${on}">${x}</button>`}).join('')}<span class="hint">최대 3개</span></div>`:''}</td></tr>`}).join('');
   const nIn=act.filter(m=>powOf(m)).length,nOld=act.filter(m=>{const a=daysAgo(m.powerAt);return a!=null&&a>30}).length;
@@ -2754,7 +2800,7 @@ function renderPowerAdmin(){
     ${S.pwView==='g'?renderPwGrow(act):''}
     <div class="panel"${S.pwView==='s'||S.pwView==='g'?' hidden':''}><div class="spread"><h2>전투력 · 주력 도술 입력</h2><span class="row"><span class="hint">입력 ${nIn}/${act.length}명${nOld?` · 30일 넘은 기록 ${nOld}명`:''}</span>${pwViewBar(true)}</span></div>
       <p class="hint">숫자를 쓰고 Enter를 누르면 저장되고 다음 사람으로 넘어가요. 30일이 넘은 기록은 흐리게 보여요. 주력 도술은 PvP 기준으로 최대 ${SKMAX}개까지 골라요.</p>
-      <div class="scroll tall"><table class="pw-t"><thead><tr><th style="text-align:left">닉네임</th><th>전투력</th><th>갱신</th><th style="text-align:left">주력 도술</th></tr></thead><tbody>${rows||'<tr><td colspan="4" class="dash">활동 중인 문파원이 없어요</td></tr>'}</tbody></table></div></div></div>`;
+      <div class="scroll tall"><table class="pw-t"><thead><tr><th style="text-align:left">닉네임</th><th>전투력</th><th>갱신</th>${S.pwhGot||S.demo?'<th>지난 입력 대비</th>':''}<th style="text-align:left">주력 도술</th></tr></thead><tbody>${rows||'<tr><td colspan="5" class="dash">활동 중인 문파원이 없어요</td></tr>'}</tbody></table></div></div></div>`;
 }
 function statPower(){
   const {members:allM}=data();const act=activeMembers(allM);const f=S.pwSk&&SKILLS.includes(S.pwSk)?S.pwSk:'';
@@ -4588,7 +4634,7 @@ document.addEventListener('click',e=>{
     if(d===m.powerAt){Object.assign(upd,last?{power:last.v,powerAt:last.d}:{power:null,powerAt:''})}
     guard(pwhWrites(m,L,upd),'기록을 지웠어요',{area:'전투력',what:'전투력 기록 삭제',detail:`${m.name} ${md(d)}`});return}
   if(a==='pwgSave'){if(!can('manage'))return;const d=+($('#pwgDays')?.value||30),r=+($('#pwgRate')?.value);if(!(r>=0&&r<=100)){toast('느림 기준은 0~100% 사이로 넣어 주세요');return}
-    guard(()=>saveConfig({pwg:{days:d,rate:Math.round(r*10)/10}}),'상승 추이 기준을 저장했어요',{area:'전투력',what:'상승 추이 기준',detail:`${d}일 · ${r}% 미만`});return}
+    const st=+($('#pwgStale')?.value||30);guard(()=>saveConfig({pwg:{days:d,rate:Math.round(r*10)/10,stale:st}}),'상승 추이 기준을 저장했어요',{area:'전투력',what:'상승 추이 기준',detail:`${d}일 · 월 ${r}% 미만 · 오래된 기록 ${st}일`});return}
   if(a==='skCopy'){if(S._skCopy)copyText(S._skCopy,'도술별 명단을 복사했어요');return}
   if(a==='pwSk'){S.pwSk=S.pwSk===b.dataset.s?'':b.dataset.s;render();return}
   if(a==='wkCopy'){copyText(weekText(S.wkPopOff),'주간 요약을 복사했어요. 공지방에 붙여 넣으세요');return}
@@ -4802,7 +4848,8 @@ document.addEventListener('change',e=>{
   else if(a==='mtMon'){S.mtMon=t.value;render()}
   else if(a==='pwIn'){const m=S.members.find(x=>x.id===t.dataset.mid);if(!m)return;const raw=String(t.value).trim();const v=raw===''?null:Math.round(+raw*10)/10;
     if(v!=null&&!(v>0&&v<10000000)){toast('전투력은 만 단위 숫자로 넣어 주세요');return}if(v===powOf(m))return;
-    guard(v==null?pwhWrites(m,pwhNext(m,null,m.powerAt||''),{power:null,powerAt:''}):pwhWrites(m,pwhNext(m,v,todayStr()),{power:v,powerAt:todayStr()}),null,{area:'전투력',what:'전투력 입력',detail:`${m.name} ${v==null?'지움':fmtPow(v)}`})}
+    const dx=v==null?null:pwDelta(m,v,todayStr());
+    guard(v==null?pwhWrites(m,pwhNext(m,null,m.powerAt||''),{power:null,powerAt:''}):pwhWrites(m,pwhNext(m,v,todayStr()),{power:v,powerAt:todayStr()}),v==null?null:`${m.name} ${fmtPow(v)} 저장${dx?' · '+pwDeltaTxt(dx,true):' · 첫 기록'}`,{area:'전투력',what:'전투력 입력',detail:`${m.name} ${v==null?'지움':fmtPow(v)}`})}
   else if(a==='wmonth'){S.wmonth=t.value;render()}
   else if(a==='rfMon'){S.rf.mon=t.value;S.confirm=null;render()}
   else if(a==='rfKind'){S.rf.kind=t.value;render()}
