@@ -1788,7 +1788,9 @@ const validMark=v=>v==='O'||v==='A'||v==='X';
 
 /* 받침에 맞는 조사: josa('요신·결계','은/는') → '요신·결계는' */
 function josa(w,pair){w=String(w||'');const [a,b]=pair.split('/');const c=w.replace(/[\s)\]>」』】'"]+$/,'').slice(-1).charCodeAt(0);
-  if(c>=0xAC00&&c<=0xD7A3){const j=(c-0xAC00)%28;if(pair==='으로/로')return w+(j&&j!==8?a:b);return w+(j?a:b)}return w+(/[0-9LMNRlmnr]$/.test(w)?a:b)}
+  if(c>=0xAC00&&c<=0xD7A3){const j=(c-0xAC00)%28;if(pair==='으로/로')return w+(j&&j!==8?a:b);return w+(j?a:b)}const t=w.replace(/[\s)\]>」』】'"]+$/,'');const dg=t.match(/(\d)$/);
+  if(dg){const n=+dg[1];/* 영·일·삼·육·칠·팔은 받침, 그중 일·칠·팔은 ㄹ */const bat=[0,1,3,6,7,8].includes(n),rieul=[1,7,8].includes(n);return w+(pair==='으로/로'?(bat&&!rieul?a:b):(bat?a:b))}
+  return w+(/[LMNRlmnr]$/.test(t)?(pair==='으로/로'&&/[Ll]$/.test(t)?b:a):b)}
 function toast(msg){const t=$('#toast');t.textContent=msg;t.hidden=false;clearTimeout(toast._t);toast._t=setTimeout(()=>t.hidden=true,2600)}
 function setSync(){const el=$('#sync');
   const [cls,txt]=S.setup?['err','설정 필요']:S.err?['err','저장소에 연결할 수 없어요']:S.ready?['on',S.canWrite?'실시간 저장 중':'보기 전용']:['','저장소 연결 중'];
@@ -2728,8 +2730,8 @@ function pwhChips(m){const L=pwHist(m);if(!L.length)return '<span class="hint">�
 /* 직전 기록 대비 변화 (오늘 날짜는 d로 비교 기준에서 빼요) */
 function pwDelta(m,v,d){const L=pwHist(m).filter(x=>x.d!==d&&(!d||x.d<d));const p=L[L.length-1];if(!p||!v)return null;return {p,diff:pow4(v-p.v),rate:(v-p.v)/p.v*100}}
 const pwDeltaTxt=(x,full)=>{if(!x)return '';const s=x.diff>0?'+':x.diff<0?'-':'±';const r=(x.rate>0?'+':'')+(Math.round(x.rate*10)/10)+'%';return `${full?md(x.p.d)+'보다 ':''}${s}${fmtPow(Math.abs(x.diff))} (${r})`};
-function pwDeltaCell(m){const v=powOf(m);if(!v||!m.powerAt)return '<span class="hint">–</span>';const x=pwDelta(m,v,m.powerAt);if(!x)return '<span class="hint">첫 기록</span>';
-  return `<span class="${x.diff>0?'c-o':x.diff<0?'c-x':'hint'}"><b>${pwDeltaTxt(x)}</b></span><div class="hint">${md(x.p.d)} 대비</div>`}
+function pwDeltaCell(m){const v=powOf(m);if(!v||!m.powerAt)return '<span class="hint">–</span>';const x=pwDelta(m,v,m.powerAt);if(!x)return `<div>현재 <b>${fmtPow(v)}</b></div><span class="hint">첫 기록</span>`;
+  return `<div>현재 <b>${fmtPow(v)}</b></div><span class="${x.diff>0?'c-o':x.diff<0?'c-x':'hint'}"><b>${pwDeltaTxt(x)}</b></span><div class="hint">${md(x.p.d)} 대비</div>`}
 function renderPwGrow(act){if(S.pwhBlocked)return `<div class="panel"><div class="spread"><h2>전투력 상승 추이</h2><span class="row">${pwViewBar(true)}</span></div><p class="readonly-note" style="color:var(--seal)">전투력 기록을 읽지 못했어요. Firebase 규칙에 <code>match /pwh/{id} { allow read, write: if can('members'); }</code> 줄을 추가해 주세요.</p></div>`;
   if(!S.pwhGot&&!S.demo)return `<div class="panel"><div class="spread"><h2>전투력 상승 추이</h2><span class="row">${pwViewBar(true)}</span></div><p class="hint">기록을 불러오는 중이에요…</p></div>`;
   const C=pwgCfg(),gd=gameDay(),cut=addDays(gd,-C.days);const ex=[],lv=[],none=[],never=[],R=[];
@@ -2804,13 +2806,14 @@ function renderPowerAdmin(){
   const P=S.pwPrev;
   const prev=P?`<div class="pw-prev"><div class="scroll"><table><thead><tr><th style="text-align:left">붙여 넣은 줄</th><th>문파원</th><th>전투력</th><th>지난 입력 대비</th><th>도술</th></tr></thead><tbody>${P.map(r=>`<tr class="${r.m&&(r.v||r.sk.length)?'':'bad'}"><td style="text-align:left">${esc(r.line)}</td><td>${r.m?esc(r.m.name):'<span class="tag no">못 찾음</span>'}</td><td>${r.v?fmtPow(r.v):'–'}</td><td>${(()=>{if(!r.m||!r.v)return '–';const x=pwDelta(r.m,r.v,todayStr());return x?`<span class="${x.diff>0?'c-o':x.diff<0?'c-x':'hint'}">${pwDeltaTxt(x,true)}</span>`:'<span class="hint">첫 기록</span>'})()}</td><td>${skillChips(r.sk)||'–'}</td></tr>`).join('')}</tbody></table></div>
       <div class="row"><button class="btn primary" data-action="pwApply">${P.filter(r=>r.m&&(r.v||r.sk.length)).length}명 적용</button><button class="btn" data-action="pwPrevX">취소</button><span class="hint">못 찾은 줄은 건너뛰어요. 도술이 적힌 줄은 도술도 바꿔요.</span></div></div>`:'';
-  const rows=act.map((m,i)=>{const v=powOf(m),ag=daysAgo(m.powerAt),old=ag!=null&&ag>30,open=S.skFor===m.id;
+  const rows=act.map((m,i)=>{const v=powOf(m),ag=daysAgo(m.powerAt),old=ag!=null&&ag>30,open=S.skFor===m.id,H=pwHist(m),f0=H[0];
     return `<tr${old?' class="stale"':''}><td style="text-align:left"><b>${esc(m.name)}</b></td>
-      <td><span class="pw-in"><input type="text" inputmode="numeric" autocomplete="off" id="pw-${m.id}" data-keep="0" data-action="pwIn" data-mid="${m.id}" data-i="${i}" value="${fmtPowIn(v)}" placeholder="예: 32,154,321"></span></td>
+      <td><span class="pw-in"><input type="text" inputmode="numeric" autocomplete="off" id="pw-${m.id}" data-keep="0" data-action="pwIn" data-mid="${m.id}" data-i="${i}" value="${fmtPowIn(f0?f0.v:v)}" placeholder="예: 32,154,321" aria-label="${esc(m.name)} 최초 전투력"></span>${f0?`<div class="hint">${md(f0.d)}</div>`:''}</td>
+      <td><span class="pw-in"><input type="text" inputmode="numeric" autocomplete="off" id="pwa-${m.id}" data-keep="0" data-action="pwAdd" data-mid="${m.id}" data-i="${i}" value="" placeholder="${f0?'오늘 값':'첫 기록'}" aria-label="${esc(m.name)} 전투력 기록 추가"></span></td>
       <td class="hint num">${m.powerAt?`${md(m.powerAt)}${ag?` · ${ag}일 전`:' · 오늘'}`:'–'}</td>
-      ${S.pwhGot||S.demo?`<td class="num">${pwDeltaCell(m)}<button class="linkish hint" data-action="pwhFor" data-mid="${m.id}" aria-expanded="${S.pwhFor===m.id}">${S.pwhFor===m.id?'기록 닫기':`기록 ${pwHist(m).length}개`}</button></td>`:''}
+      ${S.pwhGot||S.demo?`<td class="num">${pwDeltaCell(m)}<div><button class="linkish hint" data-action="pwhFor" data-mid="${m.id}" aria-expanded="${S.pwhFor===m.id}">${S.pwhFor===m.id?'기록 닫기':`기록 ${pwHist(m).length}개 ▾`}</button></div></td>`:''}
       <td style="text-align:left"><span class="sk-row">${skillChips(m.skills)||'<span class="hint">미입력</span>'}<button class="btn small" data-action="skFor" data-mid="${m.id}" aria-expanded="${open}">${open?'닫기':'✎ 도술'}</button></span>
-        ${open?`<div class="sk-pick">${SKILLS.map(x=>{const on=(m.skills||[]).includes(x);return `<button class="sk-b${on?' on':''}" data-action="skT" data-mid="${m.id}" data-s="${x}" aria-pressed="${on}">${x}</button>`}).join('')}<span class="hint">최대 ${SKMAX}개</span></div>`:''}</td></tr>${S.pwhFor===m.id&&(S.pwhGot||S.demo)?`<tr class="pwh-row"><td colspan="5" style="text-align:left">${pwDetail(m,{C:pwgCfg(),avgM:null,a:null})}</td></tr>`:''}`}).join('');
+        ${open?`<div class="sk-pick">${SKILLS.map(x=>{const on=(m.skills||[]).includes(x);return `<button class="sk-b${on?' on':''}" data-action="skT" data-mid="${m.id}" data-s="${x}" aria-pressed="${on}">${x}</button>`}).join('')}<span class="hint">최대 ${SKMAX}개</span></div>`:''}</td></tr>${S.pwhFor===m.id&&(S.pwhGot||S.demo)?`<tr class="pwh-row"><td colspan="7" style="text-align:left">${pwDetail(m,{C:pwgCfg(),avgM:null,a:null})}</td></tr>`:''}`}).join('');
   const nIn=act.filter(m=>powOf(m)).length,nOld=act.filter(m=>{const a=daysAgo(m.powerAt);return a!=null&&a>30}).length;
   return `<div class="col"><details class="panel pw-paste"${P?' open':''}><summary><h2>카톡에서 붙여 넣기</h2><span class="hint">"백야 152만 절명 연타"처럼 한 줄에 한 명</span></summary>
       <textarea id="pwPaste" rows="6" placeholder="백야 152만 절명 연타&#10;청풍 1억 2000만&#10;소월 98.5"></textarea>
@@ -2819,8 +2822,8 @@ function renderPowerAdmin(){
     ${S.pwView==='s'?`<div class="panel"><div class="spread"><h2>주력 도술별 문파원</h2><span class="row">${pwViewBar(true)}<button class="btn small" data-action="skCopy">카톡 복사</button></span></div>${skillGroups(act,false)}</div>`:''}
     ${S.pwView==='g'?renderPwGrow(act):''}
     <div class="panel"${S.pwView==='s'||S.pwView==='g'?' hidden':''}><div class="spread"><h2>전투력 · 주력 도술 입력</h2><span class="row"><span class="hint">입력 ${nIn}/${act.length}명${nOld?` · 30일 넘은 기록 ${nOld}명`:''}</span>${pwViewBar(true)}</span></div>
-      <p class="hint">전투력을 끝자리까지(예: 32154321) 쓰고 Enter를 누르면 저장되고 다음 사람으로 넘어가요. 3215만처럼 만 단위로 써도 돼요. 30일이 넘은 기록은 흐리게 보여요. 주력 도술은 PvP 기준으로 최대 ${SKMAX}개까지 골라요.</p>
-      <div class="scroll tall"><table class="pw-t"><thead><tr><th style="text-align:left">닉네임</th><th>전투력</th><th>갱신</th>${S.pwhGot||S.demo?'<th>지난 입력 대비</th>':''}<th style="text-align:left">주력 도술</th></tr></thead><tbody>${rows||'<tr><td colspan="5" class="dash">활동 중인 문파원이 없어요</td></tr>'}</tbody></table></div></div></div>`;
+      <p class="hint"><b>전투력 기록 추가</b> 칸에 오늘 전투력을 끝자리까지(예: 32154321) 쓰고 Enter를 누르면 오늘 기록으로 저장되고 다음 사람으로 넘어가요. <b>최초 전투력</b> 칸은 첫 기록 값을 고칠 때 써요. 3215만처럼 만 단위로 써도 돼요. 30일이 넘은 기록은 흐리게 보여요. 주력 도술은 PvP 기준으로 최대 ${SKMAX}개까지 골라요.</p>
+      <div class="scroll tall"><table class="pw-t"><thead><tr><th style="text-align:left">닉네임</th><th>최초 전투력</th><th>전투력 기록 추가</th><th>갱신</th>${S.pwhGot||S.demo?'<th>지난 입력 대비</th>':''}<th style="text-align:left">주력 도술</th></tr></thead><tbody>${rows||'<tr><td colspan="7" class="dash">활동 중인 문파원이 없어요</td></tr>'}</tbody></table></div></div></div>`;
 }
 function statPower(){
   const {members:allM}=data();const act=activeMembers(allM);const f=S.pwSk&&SKILLS.includes(S.pwSk)?S.pwSk:'';
@@ -4651,10 +4654,10 @@ document.addEventListener('click',e=>{
   if(a==='pwhEd'){S.pwhEdit=b.dataset.mid?b.dataset.mid+'|'+b.dataset.d:null;render();setTimeout(()=>{const i=$('#pwhEdV');if(i){i.focus();i.select()}},0);return}
   if(a==='pwhEdSave'){if(!can('members'))return;const m=S.members.find(x=>x.id===b.dataset.mid),d=b.dataset.d;if(!m)return;const v=parsePowStr($('#pwhEdV')?.value);
     if(v==null){toast('전투력을 숫자로 넣어 주세요 (예: 32154321)');return}const L=pwHist(m).map(x=>x.d===d?{d,v}:x);
-    pwhSave(m,L,`${md(d)} 기록을 ${fmtPow(v)}로 고쳤어요`,`${md(d)} → ${fmtPow(v)}`).then(ok=>{if(ok){S.pwhEdit=null;render()}});return}
+    pwhSave(m,L,`${md(d)} 기록을 ${josa(fmtPow(v),'으로/로')} 고쳤어요`,`${md(d)} → ${fmtPow(v)}`).then(ok=>{if(ok){S.pwhEdit=null;render()}});return}
   if(a==='pwhAdd'){if(!can('members'))return;const m=S.members.find(x=>x.id===b.dataset.mid);if(!m)return;const d=$('#pwhAddD-'+m.id)?.value||'',v=parsePowStr($('#pwhAddV-'+m.id)?.value);
     if(!/^\d{4}-\d{2}-\d{2}$/.test(d)||d>todayStr()){toast('날짜를 오늘이나 그 전으로 골라 주세요');return}if(v==null){toast('전투력을 숫자로 넣어 주세요 (예: 32154321)');return}
-    const had=pwHist(m).some(x=>x.d===d);pwhSave(m,pwhNext(m,v,d),had?`${md(d)} 기록을 ${fmtPow(v)}로 바꿨어요`:`${md(d)} 기록(${fmtPow(v)})을 추가했어요`,`${md(d)} ${fmtPow(v)} ${had?'변경':'추가'}`);return}
+    const had=pwHist(m).some(x=>x.d===d);pwhSave(m,pwhNext(m,v,d),had?`${md(d)} 기록을 ${josa(fmtPow(v),'으로/로')} 바꿨어요`:`${md(d)} 기록(${fmtPow(v)})을 추가했어요`,`${md(d)} ${fmtPow(v)} ${had?'변경':'추가'}`);return}
   if(a==='pwhDel'){if(!can('members'))return;const m=S.members.find(x=>x.id===b.dataset.mid),d=b.dataset.d;if(!m)return;const k='pwh:'+m.id+':'+d;
     if(S.confirm!==k){S.confirm=k;toast('한 번 더 누르면 이 기록을 지워요');setTimeout(()=>{if(S.confirm===k)S.confirm=null},4000);return}S.confirm=null;
     const L=pwhNext(m,null,d),last=L[L.length-1],upd={};
@@ -4873,10 +4876,16 @@ document.addEventListener('change',e=>{
   else if(a==='me'){if(S.demo)S.meDemo=t.value;else{S.me=t.value;remember('me',S.me)}S.meMon='';S.meDay='';render()}
   else if(a==='month'){S.month=t.value;S.dist=null;S.pay=null;render()}
   else if(a==='mtMon'){S.mtMon=t.value;render()}
-  else if(a==='pwIn'){const m=S.members.find(x=>x.id===t.dataset.mid);if(!m)return;const raw=String(t.value).trim();const v=raw===''?null:parsePowStr(raw);
-    if(raw!==''&&v==null){toast('전투력을 숫자로 넣어 주세요 (예: 32154321 또는 3215만 4321)');t.value=fmtPowIn(powOf(m));return}if(v===powOf(m)){t.value=fmtPowIn(v);return}
-    const dx=v==null?null:pwDelta(m,v,todayStr());
-    guard(v==null?pwhWrites(m,pwhNext(m,null,m.powerAt||''),{power:null,powerAt:''}):pwhWrites(m,pwhNext(m,v,todayStr()),{power:v,powerAt:todayStr()}),v==null?null:`${m.name} ${fmtPow(v)} 저장${dx?' · '+pwDeltaTxt(dx,true):' · 첫 기록'}`,{area:'전투력',what:'전투력 입력',detail:`${m.name} ${v==null?'지움':fmtPow(v)}`})}
+  else if(a==='pwIn'){if(!can('members'))return;const m=S.members.find(x=>x.id===t.dataset.mid);if(!m)return;const raw=String(t.value).trim();const L=pwHist(m),f0=L[0];
+    if(raw===''){t.value=fmtPowIn(f0?f0.v:powOf(m));if(f0)toast('최초 기록을 지우려면 [기록]을 펼쳐서 ✕를 눌러 주세요');return}
+    const v=parsePowStr(raw);if(v==null){toast('전투력을 숫자로 넣어 주세요 (예: 32154321 또는 3215만 4321)');t.value=fmtPowIn(f0?f0.v:powOf(m));return}
+    if(!f0){const d=todayStr();pwhSave(m,[{d,v}],`${m.name} 첫 기록 ${fmtPow(v)} 저장`,`최초 ${fmtPow(v)}`);return}
+    if(v===f0.v){t.value=fmtPowIn(v);return}
+    pwhSave(m,L.map((x,k)=>k===0?{d:x.d,v}:x),`${m.name} 최초 전투력(${md(f0.d)})을 ${josa(fmtPow(v),'으로/로')} 고쳤어요`,`최초 ${md(f0.d)} → ${fmtPow(v)}`)}
+  else if(a==='pwAdd'){if(!can('members'))return;const m=S.members.find(x=>x.id===t.dataset.mid);if(!m)return;const raw=String(t.value).trim();if(raw==='')return;
+    const v=parsePowStr(raw);if(v==null){toast('전투력을 숫자로 넣어 주세요 (예: 32154321 또는 3215만 4321)');return}
+    const d=todayStr(),dx=pwDelta(m,v,d);t.value='';
+    pwhSave(m,pwhNext(m,v,d),`${m.name} ${fmtPow(v)} 기록 추가${dx?' · '+pwDeltaTxt(dx,true):' · 첫 기록'}`,`${md(d)} ${fmtPow(v)} 추가`)}
   else if(a==='wmonth'){S.wmonth=t.value;render()}
   else if(a==='rfMon'){S.rf.mon=t.value;S.confirm=null;render()}
   else if(a==='rfKind'){S.rf.kind=t.value;render()}
@@ -4907,7 +4916,7 @@ document.addEventListener('keydown',e=>{
   if(e.key==='Enter'&&e.target.id&&/^rk-.+[YG]$/.test(e.target.id)&&!e.isComposing){e.preventDefault();document.querySelector(`[data-action="rkSave"][data-sid="${e.target.id.slice(3,-1)}"]`)?.click();return}
   if(e.key==='Enter'&&e.target.id&&e.target.id.startsWith('rkIn-')&&!e.isComposing){e.preventDefault();document.querySelector(`[data-action="rkSave"][data-sid="${e.target.id.slice(5)}"]`)?.click()}
   if(e.key==='Enter'&&!e.isComposing&&e.target&&(e.target.id==='pwhEdV'||String(e.target.id).startsWith('pwhAddV-'))){e.preventDefault();const r=e.target.closest('tr,.pwh-add');r&&r.querySelector('[data-action=pwhEdSave],[data-action=pwhAdd]')?.click();return}
-  if(e.key==='Enter'&&e.target.dataset&&e.target.dataset.action==='pwIn'&&!e.isComposing){e.preventDefault();const i=+e.target.dataset.i;const nx=document.querySelector(`[data-action="pwIn"][data-i="${i+1}"]`);e.target.blur();if(nx){nx.focus();nx.select&&nx.select()}}
+  if(e.key==='Enter'&&e.target.dataset&&(e.target.dataset.action==='pwIn'||e.target.dataset.action==='pwAdd')&&!e.isComposing){e.preventDefault();const i=+e.target.dataset.i;const nx=document.querySelector(`[data-action="${e.target.dataset.action}"][data-i="${i+1}"]`);e.target.blur();if(nx){nx.focus();nx.select&&nx.select()}}
   if(e.key==='Enter'&&!e.isComposing&&e.target.dataset&&(e.target.dataset.action==='rename'||e.target.dataset.action==='roleRename'))e.target.blur();
   if(e.key==='Enter'&&e.target.id==='lfQ'&&!e.isComposing){e.preventDefault();$('[data-action="lfGo"]')?.click()}
   if(e.key==='Enter'&&e.target.id==='meQ'&&!e.isComposing){const bs=document.querySelectorAll('[data-action="mePickBtn"]');if(bs.length===1){e.preventDefault();bs[0].click()}}
