@@ -2806,7 +2806,11 @@ function renderPowerAdmin(){
   const P=S.pwPrev;
   const prev=P?`<div class="pw-prev"><div class="scroll"><table><thead><tr><th style="text-align:left">붙여 넣은 줄</th><th>문파원</th><th>전투력</th><th>지난 입력 대비</th><th>도술</th></tr></thead><tbody>${P.map(r=>`<tr class="${r.m&&(r.v||r.sk.length)?'':'bad'}"><td style="text-align:left">${esc(r.line)}</td><td>${r.m?esc(r.m.name):'<span class="tag no">못 찾음</span>'}</td><td>${r.v?fmtPow(r.v):'–'}</td><td>${(()=>{if(!r.m||!r.v)return '–';const x=pwDelta(r.m,r.v,todayStr());return x?`<span class="${x.diff>0?'c-o':x.diff<0?'c-x':'hint'}">${pwDeltaTxt(x,true)}</span>`:'<span class="hint">첫 기록</span>'})()}</td><td>${skillChips(r.sk)||'–'}</td></tr>`).join('')}</tbody></table></div>
       <div class="row"><button class="btn primary" data-action="pwApply">${P.filter(r=>r.m&&(r.v||r.sk.length)).length}명 적용</button><button class="btn" data-action="pwPrevX">취소</button><span class="hint">못 찾은 줄은 건너뛰어요. 도술이 적힌 줄은 도술도 바꿔요.</span></div></div>`:'';
-  const rows=act.map((m,i)=>{const v=powOf(m),ag=daysAgo(m.powerAt),old=ag!=null&&ag>30,open=S.skFor===m.id,H=pwHist(m),f0=H[0];
+  /* 정렬: 지난 입력 대비(상승량·상승률)·최근 갱신·이름. 비교할 값이 없는 사람은 항상 맨 아래 */
+  const dOf=m=>{const v=powOf(m);return v&&m.powerAt?pwDelta(m,v,m.powerAt):null};
+  const SG={name:m=>m.name,amt:m=>dOf(m)?.diff,pct:m=>dOf(m)?.rate,at:m=>m.powerAt||null};const so=S.sorts.pwp;
+  const ord=so&&SG[so.k]&&so.k!=='name'?[...applySort('pwp',act.filter(m=>SG[so.k](m)!=null),SG),...act.filter(m=>SG[so.k](m)==null)]:applySort('pwp',act,SG);
+  const rows=ord.map((m,i)=>{const v=powOf(m),ag=daysAgo(m.powerAt),old=ag!=null&&ag>30,open=S.skFor===m.id,H=pwHist(m),f0=H[0];
     return `<tr${old?' class="stale"':''}><td style="text-align:left"><b>${esc(m.name)}</b></td>
       <td><span class="pw-in"><input type="text" inputmode="numeric" autocomplete="off" id="pw-${m.id}" data-keep="0" data-action="pwIn" data-mid="${m.id}" data-i="${i}" value="${fmtPowIn(f0?f0.v:v)}" placeholder="예: 32,154,321" aria-label="${esc(m.name)} 최초 전투력"></span>${f0?`<div class="hint">${md(f0.d)}</div>`:''}</td>
       <td><span class="pw-in"><input type="text" inputmode="numeric" autocomplete="off" id="pwa-${m.id}" data-keep="0" data-action="pwAdd" data-mid="${m.id}" data-i="${i}" value="" placeholder="${f0?'오늘 값':'첫 기록'}" aria-label="${esc(m.name)} 전투력 기록 추가"></span></td>
@@ -2823,6 +2827,7 @@ function renderPowerAdmin(){
     ${S.pwView==='g'?renderPwGrow(act):''}
     <div class="panel"${S.pwView==='s'||S.pwView==='g'?' hidden':''}><div class="spread"><h2>전투력 · 주력 도술 입력</h2><span class="row"><span class="hint">입력 ${nIn}/${act.length}명${nOld?` · 30일 넘은 기록 ${nOld}명`:''}</span>${pwViewBar(true)}</span></div>
       <p class="hint"><b>전투력 기록 추가</b> 칸에 오늘 전투력을 끝자리까지(예: 32154321) 쓰고 Enter를 누르면 오늘 기록으로 저장되고 다음 사람으로 넘어가요. <b>최초 전투력</b> 칸은 첫 기록 값을 고칠 때 써요. 3215만처럼 만 단위로 써도 돼요. 30일이 넘은 기록은 흐리게 보여요. 주력 도술은 PvP 기준으로 최대 ${SKMAX}개까지 골라요.</p>
+      ${S.pwhGot||S.demo?sortBar('pwp',[['amt','상승량'],['pct','상승률'],['at','최근 갱신'],['name','이름']]):''}
       <div class="scroll tall"><table class="pw-t"><thead><tr><th style="text-align:left">닉네임</th><th>최초 전투력</th><th>전투력 기록 추가</th><th>갱신</th>${S.pwhGot||S.demo?'<th>지난 입력 대비</th>':''}<th style="text-align:left">주력 도술</th></tr></thead><tbody>${rows||'<tr><td colspan="7" class="dash">활동 중인 문파원이 없어요</td></tr>'}</tbody></table></div></div></div>`;
 }
 function statPower(){
