@@ -1573,7 +1573,7 @@ nav.tabs.mnav .ti,#opsPop .ti{display:inline-flex}nav.tabs.mnav button .ti{margi
 .nsym[hidden]{display:none}
 .nsym button{min-width:36px;min-height:36px;padding:2px 6px;border:1px solid var(--line);border-radius:8px;background:var(--surface);font-size:17px;line-height:1;cursor:pointer}
 .nsym button:hover{border-color:var(--accent)}
-.pw-sp{color:var(--accent,#5b7cfa);vertical-align:middle}.pw-slow .pw-sp{color:var(--warn)}.pwg-cfg{gap:12px;flex-wrap:wrap;margin:6px 0 10px}.pwg-cfg label{display:inline-flex;align-items:center;gap:6px}.pwg-t td{vertical-align:middle}.pw-det{padding:8px 4px 12px;color:var(--ink);position:sticky;left:0;max-width:calc(100vw - 72px)}.pw-det-h{margin-bottom:8px;line-height:1.7}.pw-det p,.pw-det-h{white-space:normal}.pw-chart{width:100%;height:150px;display:block;color:var(--accent,#8a1c1c)}.pw-ax{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:var(--muted);flex-wrap:wrap}.pw-det-t{margin-top:8px}.pwh-add{gap:6px;flex-wrap:wrap;margin-top:8px;align-items:center}.pwh-ed td{background:var(--paper2,rgba(0,0,0,.03))}.pw-det-t .x{border:0;background:none;cursor:pointer;color:var(--muted)}.pw-det-t .x:hover{color:var(--warn)}.pwh-row{padding:6px 0}.linkish{border:0;background:none;padding:0;font:inherit;color:inherit;cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px}.tag.pwh{display:inline-flex;align-items:center;gap:4px;margin:2px}.tag.pwh .x{border:0;background:none;cursor:pointer;color:var(--muted);padding:0 2px;font-size:12px}.tag.pwh .x:hover{color:var(--warn)}
+.pw-sp{color:var(--accent,#5b7cfa);vertical-align:middle}.pw-slow .pw-sp{color:var(--warn)}.pw-tools{gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0}.pw-tools .sortbar{margin:0}.pwg-cfg{gap:12px;flex-wrap:wrap;margin:6px 0 10px}.pwg-cfg label{display:inline-flex;align-items:center;gap:6px}.pwg-t td{vertical-align:middle}.pw-det{padding:8px 4px 12px;color:var(--ink);position:sticky;left:0;max-width:calc(100vw - 72px)}.pw-det-h{margin-bottom:8px;line-height:1.7}.pw-det p,.pw-det-h{white-space:normal}.pw-chart{width:100%;height:150px;display:block;color:var(--accent,#8a1c1c)}.pw-ax{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:var(--muted);flex-wrap:wrap}.pw-det-t{margin-top:8px}.pwh-add{gap:6px;flex-wrap:wrap;margin-top:8px;align-items:center}.pwh-ed td{background:var(--paper2,rgba(0,0,0,.03))}.pw-det-t .x{border:0;background:none;cursor:pointer;color:var(--muted)}.pw-det-t .x:hover{color:var(--warn)}.pwh-row{padding:6px 0}.linkish{border:0;background:none;padding:0;font:inherit;color:inherit;cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px}.tag.pwh{display:inline-flex;align-items:center;gap:4px;margin:2px}.tag.pwh .x{border:0;background:none;cursor:pointer;color:var(--muted);padding:0 2px;font-size:12px}.tag.pwh .x:hover{color:var(--warn)}
 </style>
 </head>
 <body>
@@ -2356,7 +2356,23 @@ function renderHome(){
 /* ---------- 디스코드 참석 체크 (봇이 dcatt에 저장 → 운영진이 회차에 반영) ---------- */
 const dcNorm=t=>String(t||'').replace(/\s+/g,'').toLowerCase();
 function dcContentKey(name){const n=dcNorm(name);const c=CONTENTS.find(c=>dcNorm(c.name)===n)||CONTENTS.find(c=>n&&(dcNorm(c.name).includes(n.slice(0,2))));return c?c.k:''}
-function dcMatch(ev,members){const byName=new Map();members.forEach(m=>byName.set(dcNorm(m.name),m));
+/* 이전 닉네임: members.prevNames=[{name,until}] (바꾼 날 기준, 오래된 것부터) */
+const prevNames=m=>(Array.isArray(m&&m.prevNames)?m.prevNames:[]).filter(x=>x&&x.name&&x.name!==m.name);
+const nameHit=(m,q)=>!q||String(m.name).toLowerCase().includes(q)||prevNames(m).some(x=>String(x.name).toLowerCase().includes(q));
+const prevTxt=m=>prevNames(m).slice().reverse().map(x=>`${x.name}${x.until?` (~${md(x.until)})`:''}`).join(', ');
+/* 예전에 바꾼 닉네임: 변경 기록(logs)에서 한 번만 찾아 넣어요 (관리 권한, config.pnMig) */
+let pnMigDone=false;
+async function pnMigrate(){if(pnMigDone||S.demo||!can('manage')||!S.members.length||(S.config&&S.config.pnMig))return;pnMigDone=true;
+  try{const snap=await S.db.collection('logs').where('what','==','닉네임 변경').get();
+    const L=snap.docs.map(d=>d.data()).filter(x=>x&&typeof x.detail==='string'&&x.detail.includes(' → ')).sort((a,b)=>(a.at||0)-(b.at||0));
+    const dayOf=t=>{const d=new Date((t||0)-5*3600e3);return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())};
+    const own=new Map(),byId=new Map();
+    for(const x of L){const [a,b]=x.detail.split(' → ').map(s=>s.trim());if(!a||!b)continue;const e={name:a,until:dayOf(x.at)};
+      if(x.mid){byId.set(x.mid,[...(byId.get(x.mid)||[]),e]);continue}const prev=own.get(a)||[];own.delete(a);own.set(b,[...prev,e])}
+    let n=0;for(const m of S.members){if(prevNames(m).length)continue;const pn=(byId.get(m.id)||own.get(m.name)||[]).filter(x=>x.name!==m.name).slice(-10);
+      if(pn.length){await S.db.doc('members/'+m.id).update({prevNames:pn});n++}}
+    await saveConfig({pnMig:1});if(n)toast(`예전 닉네임 변경 기록 ${n}명분을 불러왔어요`)}catch(e){console.warn('pnMig',e);pnMigDone=false}}
+function dcMatch(ev,members){const byName=new Map();members.forEach(m=>prevNames(m).forEach(x=>{const k=dcNorm(x.name);if(!byName.has(k))byName.set(k,m)}));members.forEach(m=>byName.set(dcNorm(m.name),m));
   return Object.entries(ev.ppl||{}).map(([id,p])=>{const link=(ev.link||{})[id]||(S.dcmap||{})[id];const m=link?members.find(x=>x.id===link):byName.get(dcNorm(p.n));return {id,nick:p.n||'',at:p.at||0,m}}).sort((a,b)=>a.at-b.at)}
 function renderDcPanel(members){const L=(S.dcatt||[]).filter(e=>e.g===GKEY&&e.date>=iso(new Date(parseD(gameDay())-7*864e5)));if(!L.length)return '';
   const now=Date.now();
@@ -2544,7 +2560,7 @@ function renderSheet(members){
   const goneHtml=goneL.length?`<div class="gone-sec"><div class="gone-h"><b>떠난 문파원</b><span class="hint">이 회차 때는 문파원 · 지금 ${(()=>{const t=goneL.filter(m=>!m.moved).length,v=goneL.length-t;return [t?`탈퇴 ${t}명`:'',v?`이동 ${v}명`:''].filter(Boolean).join(' · ')})()} · 기록만 보여요 (수정 불가)</span></div>
     <div class="mlist gone">${goneL.map(m=>{const v=mk[m.id];return `<div class="mrow gone"><div class="nm">${avatar(m)}<span class="mn">${esc(m.name)}</span>${goneTag(m)}</div><span class="gv ${v==='O'?'c-o':v==='A'?'c-a':v==='X'?'c-x':'hint'}">${validMark(v)?L0[v]:'미체크'}</span></div>`}).join('')}</div></div>`:'';
   const q=S.search.trim().toLowerCase();
-  const shown=members.filter(m=>(!q||String(m.name).toLowerCase().includes(q))&&(!S.onlyUnchecked||!validMark(mk[m.id])));
+  const shown=members.filter(m=>nameHit(m,q)&&(!S.onlyUnchecked||!validMark(mk[m.id])));
   const rows=shown.map(m=>{const v=mk[m.id]||'';const b=by[m.id];
     return `<div class="mrow${canE?' rx':''}"><div class="nm" title="${esc(m.name)}${b&&b.at&&validMark(v)?` · 마지막 체크: ${b.by?esc(nameOf(b.by))+' ':''}${hm(b.at)}`:''}">${avatar(m)}<span class="mn">${esc(m.name)}</span>${m.role&&m.role!==baseRole()?`<span class="tag">${esc(m.role)}</span>`:''}${trialTag(m)}${b&&b.at&&validMark(v)?`<span class="by num" title="마지막으로 체크한 운영진">${b.by?esc(nameOf(b.by))+' · ':''}${hm(b.at)}</span>`:''}</div>
       <div class="seg" role="group" aria-label="${esc(m.name)} 출석">${[['O','참여'],['A','사전공지'],['X','불참']].map(([k,l])=>`<button data-action="mark" data-sid="${s.id}" data-mid="${m.id}" data-v="${k}" aria-pressed="${v===k}"${k==='A'?' title="사유 있는 불참 (사전공지) · 한 달 면제 횟수 안에서는 불참으로 안 쳐요"':''}${dis}>${l}</button>`).join('')}</div>${canE?`<button class="mx" data-action="rosterOut" data-sid="${s.id}" data-mid="${m.id}" title="이 회차 명단에서 빼기 (출석률·경고·포인트에서 빠짐)" aria-label="${esc(m.name)} 이 회차에서 빼기">✕</button>`:''}</div>`}).join('');
@@ -2809,7 +2825,9 @@ function renderPowerAdmin(){
   /* 정렬: 지난 입력 대비(상승량·상승률)·최근 갱신·이름. 비교할 값이 없는 사람은 항상 맨 아래 */
   const dOf=m=>{const v=powOf(m);return v&&m.powerAt?pwDelta(m,v,m.powerAt):null};
   const SG={name:m=>m.name,amt:m=>dOf(m)?.diff,pct:m=>dOf(m)?.rate,at:m=>m.powerAt||null};const so=S.sorts.pwp;
-  const ord=so&&SG[so.k]&&so.k!=='name'?[...applySort('pwp',act.filter(m=>SG[so.k](m)!=null),SG),...act.filter(m=>SG[so.k](m)==null)]:applySort('pwp',act,SG);
+  const td=todayStr(),doneToday=m=>pwHist(m).some(x=>x.d===td),nTodo=act.filter(m=>!doneToday(m)).length;
+  const base=S.pwTodo?act.filter(m=>!doneToday(m)):act;
+  const ord=so&&SG[so.k]&&so.k!=='name'?[...applySort('pwp',base.filter(m=>SG[so.k](m)!=null),SG),...base.filter(m=>SG[so.k](m)==null)]:applySort('pwp',base,SG);
   const rows=ord.map((m,i)=>{const v=powOf(m),ag=daysAgo(m.powerAt),old=ag!=null&&ag>30,open=S.skFor===m.id,H=pwHist(m),f0=H[0];
     return `<tr${old?' class="stale"':''}><td style="text-align:left"><b>${esc(m.name)}</b></td>
       <td><span class="pw-in"><input type="text" inputmode="numeric" autocomplete="off" id="pw-${m.id}" data-keep="0" data-action="pwIn" data-mid="${m.id}" data-i="${i}" value="${fmtPowIn(f0?f0.v:v)}" placeholder="예: 32,154,321" aria-label="${esc(m.name)} 최초 전투력"></span>${f0?`<div class="hint">${md(f0.d)}</div>`:''}</td>
@@ -2827,8 +2845,8 @@ function renderPowerAdmin(){
     ${S.pwView==='g'?renderPwGrow(act):''}
     <div class="panel"${S.pwView==='s'||S.pwView==='g'?' hidden':''}><div class="spread"><h2>전투력 · 주력 도술 입력</h2><span class="row"><span class="hint">입력 ${nIn}/${act.length}명${nOld?` · 30일 넘은 기록 ${nOld}명`:''}</span>${pwViewBar(true)}</span></div>
       <p class="hint"><b>전투력 기록 추가</b> 칸에 오늘 전투력을 끝자리까지(예: 32154321) 쓰고 Enter를 누르면 오늘 기록으로 저장되고 다음 사람으로 넘어가요. <b>최초 전투력</b> 칸은 첫 기록 값을 고칠 때 써요. 3215만처럼 만 단위로 써도 돼요. 30일이 넘은 기록은 흐리게 보여요. 주력 도술은 PvP 기준으로 최대 ${SKMAX}개까지 골라요.</p>
-      ${S.pwhGot||S.demo?sortBar('pwp',[['amt','상승량'],['pct','상승률'],['at','최근 갱신'],['name','이름']]):''}
-      <div class="scroll tall"><table class="pw-t"><thead><tr><th style="text-align:left">닉네임</th><th>최초 전투력</th><th>전투력 기록 추가</th><th>갱신</th>${S.pwhGot||S.demo?'<th>지난 입력 대비</th>':''}<th style="text-align:left">주력 도술</th></tr></thead><tbody>${rows||'<tr><td colspan="7" class="dash">활동 중인 문파원이 없어요</td></tr>'}</tbody></table></div></div></div>`;
+      <div class="row pw-tools"><button class="btn small${S.pwTodo?' primary':''}" data-action="pwTodo" aria-pressed="${!!S.pwTodo}">오늘 입력 안 한 사람만 <b>${nTodo}</b>명</button>${S.pwhGot||S.demo?sortBar('pwp',[['amt','상승량'],['pct','상승률'],['at','최근 갱신'],['name','이름']]):''}</div>
+      <div class="scroll tall"><table class="pw-t"><thead><tr><th style="text-align:left">닉네임</th><th>최초 전투력</th><th>전투력 기록 추가</th><th>갱신</th>${S.pwhGot||S.demo?'<th>지난 입력 대비</th>':''}<th style="text-align:left">주력 도술</th></tr></thead><tbody>${rows||`<tr><td colspan="7" class="dash">${S.pwTodo&&act.length?'오늘 모두 입력했어요 👍':'활동 중인 문파원이 없어요'}</td></tr>`}</tbody></table></div></div></div>`;
 }
 function statPower(){
   const {members:allM}=data();const act=activeMembers(allM);const f=S.pwSk&&SKILLS.includes(S.pwSk)?S.pwSk:'';
@@ -3121,14 +3139,14 @@ function renderNewbAdmin(){const td=trialDays(),L=activeMembers(S.members).map(m
 function renderMemberAdmin(){
   const q=S.mSearch.trim().toLowerCase();const F=['active','left','moved','all'].includes(S.mFilter)?S.mFilter:'active';
   const cnt={active:0,left:0,moved:0};S.members.forEach(m=>cnt[mStatus(m)]++);
-  const list=[...S.members].sort(memberSort).filter(m=>(F==='all'||mStatus(m)===F)&&(!q||String(m.name).toLowerCase().includes(q)));
+  const list=[...S.members].sort(memberSort).filter(m=>(F==='all'||mStatus(m)===F)&&nameHit(m,q));
   const sel=list.filter(m=>S.msel.has(m.id)),selA=sel.filter(m=>m.active!==false),selO=sel.filter(m=>m.active===false);
   const allOn=list.length>0&&sel.length===list.length;
   const rows=list.map(m=>{const off=m.active===false,st=mStatus(m),on=S.msel.has(m.id);
     const ls=(m.leaves||[]).filter(l=>l&&(l.to||'9999')>=todayStr());
     const lvTag=ls.length?`<button class="tag lvtag" data-action="leaveFor" data-mid="${m.id}" aria-pressed="${S.leaveFor===m.id}" title="휴식 ${ls.map(l=>`${md(l.from)}~${l.to?md(l.to):'미정'}`).join(', ')} · 눌러서 보기·지우기">휴식 ${ls[0].from>todayStr()?md(ls[0].from)+'~':'~'+(ls[0].to?md(ls[0].to):'미정')}${ls.length>1?' 외':''}</button>`:'';
     return `<div class="medit${off?' off':''}${on?' on':''}"><button class="mck" data-action="mSel" data-mid="${m.id}" aria-pressed="${on}" aria-label="${esc(m.name)} 선택"><span class="cbx${on?' on':''}" aria-hidden="true"></span></button>
-      <input type="text" id="mn-${m.id}" data-keep="0" value="${esc(m.name)}" data-action="rename" data-mid="${m.id}" aria-label="닉네임" maxlength="24">
+      <input type="text" id="mn-${m.id}" data-keep="0" value="${esc(m.name)}" data-action="rename" data-mid="${m.id}" aria-label="닉네임" maxlength="24">${prevNames(m).length?`<span class="tag pn" title="이전 닉네임: ${esc(prevTxt(m))}">이전 ${esc(prevNames(m).slice(-1)[0].name)}${prevNames(m).length>1?` 외 ${prevNames(m).length-1}`:''}</span>`:''}
       <select data-action="role" data-mid="${m.id}" aria-label="직위">${[...ROLES,...(m.role&&!ROLES.includes(m.role)?[m.role]:[])].map(r=>`<option value="${esc(r)}"${roleOf(m)===r?' selected':''}>${esc(r)}</option>`).join('')}</select>
       <input type="date" class="mini" data-action="join" data-mid="${m.id}" value="${esc(m.joinedAt||'')}" aria-label="가입일" title="가입일">
       ${S.canWrite&&warnCount(m.id)?`<span class="tag" title="집계 기간 안의 경고">경고 ${warnCount(m.id)}</span>`:''}${lvTag}
@@ -3490,6 +3508,7 @@ function renderDetail(){
   const leaves=(m.leaves||[]).filter(l=>l&&l.from);
   return `<div class="overlay" data-action="detailClose"><div class="panel wide" role="dialog" aria-label="${esc(m.name)} 상세">
     <div class="spread"><h2>${esc(m.name)} <span class="hint">${esc(roleOf(m))}${m.active===false?(m.moved?` · 이동${m.movedTo?' → '+esc(m.movedTo):''}`:' · 탈퇴'):''}</span></h2><button class="btn small" data-action="detailClose">닫기</button></div>
+    ${prevNames(m).length?`<p class="hint">이전 닉네임: <b>${esc(prevTxt(m))}</b></p>`:''}
     <div class="row">${m.joinedAt?`<span class="tag">가입 ${esc(m.joinedAt)}</span>`:''}${st?`<span class="pill-streak">현재 연속 불참 ${st}회</span>`:''}${warnCount(m.id)?`<span class="pill-low">집계 기간 경고 ${warnCount(m.id)}회</span>`:''}${leaves.map(l=>`<span class="tag">휴식 ${md(l.from)}~${l.to?md(l.to):'미정'}</span>`).join('')}</div>
     ${note?.text?`<div class="notebox">메모: ${esc(note.text)} <span class="hint">· ${esc(note.by||'')} ${note.at?hm(note.at):''}</span></div>`:''}
     <div class="tiles">
@@ -4590,7 +4609,7 @@ document.addEventListener('click',e=>{
   if(a==='delMember'){const mid=b.dataset.mid;S.confirm=null;guard(()=>S.db.doc('members/'+mid).delete(),'명단에서 지웠어요',{area:'문파원',what:'문파원 삭제',detail:memberName(mid)});return}
   if(a==='mFilter'){S.mFilter=b.dataset.k;S.confirm=null;S.msel=new Set();S.mbulk=null;render();return}
   if(a==='mSel'){const id=b.dataset.mid;if(S.msel.has(id))S.msel.delete(id);else S.msel.add(id);if(!S.msel.size)S.mbulk=null;render();return}
-  if(a==='mSelAll'){const q=S.mSearch.trim().toLowerCase(),F=S.mFilter;const vis=S.members.filter(m=>(F==='all'||mStatus(m)===F)&&(!q||String(m.name).toLowerCase().includes(q)));
+  if(a==='mSelAll'){const q=S.mSearch.trim().toLowerCase(),F=S.mFilter;const vis=S.members.filter(m=>(F==='all'||mStatus(m)===F)&&nameHit(m,q));
     const all=vis.length&&vis.every(m=>S.msel.has(m.id));S.msel=all?new Set():new Set(vis.map(m=>m.id));if(!S.msel.size)S.mbulk=null;render();return}
   if(a==='mSelNone'){S.msel=new Set();S.mbulk=null;render();return}
   if(a==='mBulk'){const k=b.dataset.k||null;S.mbulk=S.mbulk===k?null:k;S.mvEtc=false;render();return}
@@ -4655,6 +4674,7 @@ document.addEventListener('click',e=>{
     const nx=cur.includes(x)?cur.filter(y=>y!==x):cur.length>=SKMAX?null:[...cur,x];if(!nx){toast(`주력 도술은 ${SKMAX}개까지 고를 수 있어요`);return}
     guard(()=>S.db.doc('members/'+m.id).update({skills:nx}),null,{area:'전투력',what:'주력 도술',detail:`${m.name} ${nx.join('·')||'없음'}`});return}
   if(a==='pwView'){S.pwView=b.dataset.k;render();return}
+  if(a==='pwTodo'){S.pwTodo=!S.pwTodo;render();return}
   if(a==='pwhFor'){S.pwhFor=S.pwhFor===b.dataset.mid?null:b.dataset.mid;render();return}
   if(a==='pwhEd'){S.pwhEdit=b.dataset.mid?b.dataset.mid+'|'+b.dataset.d:null;render();setTimeout(()=>{const i=$('#pwhEdV');if(i){i.focus();i.select()}},0);return}
   if(a==='pwhEdSave'){if(!can('members'))return;const m=S.members.find(x=>x.id===b.dataset.mid),d=b.dataset.d;if(!m)return;const v=parsePowStr($('#pwhEdV')?.value);
@@ -4910,7 +4930,8 @@ document.addEventListener('change',e=>{
   else if(a==='rename'){const name=t.value.trim().slice(0,24);const m=S.members.find(x=>x.id===t.dataset.mid);
     if(!m)return;if(!name||name===m.name){t.value=m.name;return}
     if(S.members.some(x=>x.id!==m.id&&x.name===name)){toast('같은 닉네임이 이미 있어요');t.value=m.name;return}
-    guard(()=>S.db.doc('members/'+m.id).update({name}),'닉네임을 바꿨어요',{area:'문파원',what:'닉네임 변경',detail:`${m.name} → ${name}`})}
+    const pn=[...prevNames(m).filter(x=>x.name!==m.name&&x.name!==name),{name:m.name,until:gameDay()}].slice(-10);
+    guard(()=>S.db.doc('members/'+m.id).update({name,prevNames:pn}),'닉네임을 바꿨어요',{area:'문파원',what:'닉네임 변경',detail:`${m.name} → ${name}`,mid:m.id})}
 });
 document.addEventListener('toggle',e=>{if(e.target&&e.target.id==='tierBox')S.tierOpen=e.target.open},true);
 document.addEventListener('keydown',e=>{
@@ -5044,7 +5065,7 @@ setInterval(()=>{if(S.tab==='home'&&document.visibilityState==='visible'&&!S.nEd
         /* 전투력 기록: 명단 권한 운영진만 (문파원 문서와 분리해서 일반 문파원은 못 읽게) */
         if(can('members'))unPwh=fsnap(fcol(S.fs,'pwh'),x=>{S.pwh=Object.fromEntries(x.docs.map(d=>[d.id,(d.data()||{}).L||[]]));S.pwhGot=true;S.pwhBlocked=false;render();setTimeout(pwhMigrate,2000)},e=>{console.warn('pwh',e);S.pwhBlocked=true;render()});
         /* 최근 20건만 실시간 (탭별 '마지막 수정' 표시용) · 기간별 변경 기록은 그 화면을 열 때 따로 불러옴 */
-        unLogs=fsnap(query(fcol(S.fs,'logs'),fOrder('at','desc'),fLimit(20)),x=>{S.logs=x.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.at||0)-(a.at||0));render()},e=>{console.warn(e);S.logBlocked=true;render()})}
+        unLogs=fsnap(query(fcol(S.fs,'logs'),fOrder('at','desc'),fLimit(20)),x=>{S.logs=x.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.at||0)-(a.at||0));render();setTimeout(pnMigrate,3000)},e=>{console.warn(e);S.logBlocked=true;render()})}
     }
     S.authKnown=true;render();if(S.canWrite)setTimeout(sumBackfill,1500);
   });
