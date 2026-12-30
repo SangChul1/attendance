@@ -1426,7 +1426,7 @@ del.nstrike{opacity:.5;text-decoration:line-through;text-decoration-thickness:1.
 /* 요신·결계 순위 칸 */
 .rk-f{display:inline-flex;align-items:center;gap:6px;font-weight:600}
 .rk-in .rk-f input,.rk-in2 .rk-f input{width:64px;text-align:center}
-.rk-in2{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:4px}
+.rk-in2{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:4px}.rk-grp{display:inline-flex;align-items:center;gap:4px;flex-wrap:nowrap}.rk-st{font-weight:500}.rk-st input{width:56px}
 
 /* 탭 글자 가운데 */
 nav.tabs button,.subtabs button,.ntabs button{justify-content:center;text-align:center}
@@ -1733,7 +1733,7 @@ function cleanContents(arr){
   if(!Array.isArray(arr)||!arr.length)return DEFAULT_CONTENTS;
   const seen=new Set(),out=[];const dd=a=>[...new Set((Array.isArray(a)?a:[]).filter(d=>Number.isInteger(d)&&d>=0&&d<=6))].sort();
   for(const c of arr){if(!c||typeof c.k!=='string'||!/^[A-Za-z0-9]{1,24}$/.test(c.k)||seen.has(c.k))continue;seen.add(c.k);
-    out.push({k:c.k,name:String(c.name||c.k).slice(0,20),short:String(c.short||c.name||c.k).slice(0,8),main:!!c.main,days:dd(c.days),extraDays:dd(c.extraDays),weekly:!!c.weekly,po:!!c.po,time:String(c.time||'').slice(0,24),color:Number.isInteger(c.color)?((c.color%8)+8)%8:out.length%8,on:c.on!==false})}
+    out.push({k:c.k,name:String(c.name||c.k).slice(0,20),short:String(c.short||c.name||c.k).slice(0,8),main:!!c.main,days:dd(c.days),extraDays:dd(c.extraDays),weekly:!!c.weekly,po:!!c.po,time:String(c.time||'').slice(0,24),color:Number.isInteger(c.color)?((c.color%8)+8)%8:out.length%8,on:c.on!==false,...(['n','s','yg','none'].includes(c.rk)?{rk:c.rk}:{})})}
   return out.length?out:DEFAULT_CONTENTS;
 }
 function applyContents(){CONTENTS=S.demo?DEFAULT_CONTENTS:cleanContents(S.config.contents);CMAP=Object.fromEntries(CONTENTS.map(c=>[c.k,c]));MAIN=CONTENTS.filter(c=>c.main&&!c.po).map(c=>c.k)}
@@ -1870,14 +1870,26 @@ const eligible=(m,s)=>!m||(s.ex&&s.ex[m.id]===true?false:s.inc&&s.inc[m.id]===tr
 const isLocked=d=>!!S.locks[String(d).slice(0,7)];
 function pts(k){const p=S.config.points;const v=p&&p[k];return typeof v==='number'&&v>=0?v:1}
 /* 요신·결계 순위: rank 글자에 '요신 3위 · 결계 5위'로 저장 (예전 한 칸 기록은 old) */
-const rkC=k=>!!k&&k===extraCfg().content;
-function rkParts(t){t=String(t||'');const y=t.match(/요신[^\d]{0,6}(\d{1,3})\s*위/),g=t.match(/결계[^\d]{0,6}(\d{1,3})\s*위/);
-  const o=!y&&!g?t.match(/(\d{1,3})\s*위/):null;return {y:y?+y[1]:null,g:g?+g[1]:null,old:o?+o[1]:null}}
+/* 랭킹 결과 칸 종류: rk = 'n' 순위 · 's' 순위+도전 단계 · 'yg' 요신·결계 두 칸(예전 합친 회차) · 'none' 없음. 안 정하면: 추가 진행 콘텐츠 → yg, 메인 → n */
+function rkType(k){const c=CMAP[k];if(!c)return null;if(c.rk)return c.rk==='none'?null:c.rk;if(k===extraCfg().content)return 'yg';return MAIN.includes(k)?'n':null}
+const rkC=k=>!!k&&rkType(k)==='yg';
+const rkS=k=>!!k&&rkType(k)==='s';
+function rkSInput(pre,s){const t=String(s&&s.rank||''),n=t.match(/(\d{1,3})\s*위/),g=t.match(/(\d{1,3})\s*단계/);const I=(k,v,lb)=>`<input type="text" inputmode="numeric" id="${pre}${k}" data-keep="0" maxlength="3" placeholder="–" value="${v??''}" aria-label="${lb}">`;
+  return `<span class="rk-grp"><label class="rk-f">순위${I('N',n?n[1]:'','순위')}위</label><label class="rk-f rk-st">${I('S',g?g[1]:'','도전 단계')}단계</label></span>${t&&!n&&!g?`<span class="hint">지금 기록: ${esc(t)}</span>`:''}`}
+function rkSRead(pre){const a=($('#'+pre+'N')?.value||'').trim(),b=($('#'+pre+'S')?.value||'').trim(),n=rkNum(a),g=rkNum(b);if((a&&!n)||(b&&!g))return null;return [n&&`${n}위`,g&&`${g}단계`].filter(Boolean).join(' ')}
+/* 도전 단계도 같은 글자에: '요신 3위 12단계 · 결계 5위 8단계' (아는 것만) */
+function rkParts(t){t=String(t||'');const y=t.match(/요신[^\d·]{0,6}(\d{1,3})\s*위/),g=t.match(/결계[^\d·]{0,6}(\d{1,3})\s*위/);
+  const ys=t.match(/요신[^·]*?(\d{1,3})\s*단계/),gs=t.match(/결계[^·]*?(\d{1,3})\s*단계/);
+  const o=!y&&!g&&!ys&&!gs?t.match(/(\d{1,3})\s*위/):null;return {y:y?+y[1]:null,g:g?+g[1]:null,ys:ys?+ys[1]:null,gs:gs?+gs[1]:null,old:o?+o[1]:null}}
 const rkNum=v=>{const n=parseInt(String(v||'').replace(/[^\d]/g,''),10);return n>=1&&n<=999?n:null};
-const rkCompose=(y,g)=>[y&&`요신 ${y}위`,g&&`결계 ${g}위`].filter(Boolean).join(' · ');
-function rkInputs(pre,s){const P=rkParts(s&&s.rank);return `<label class="rk-f">요신<input type="text" inputmode="numeric" id="${pre}Y" data-keep="0" maxlength="3" placeholder="–" value="${P.y??''}">위</label><label class="rk-f">결계<input type="text" inputmode="numeric" id="${pre}G" data-keep="0" maxlength="3" placeholder="–" value="${P.g??''}">위</label>${P.old!=null?`<span class="hint">예전 기록: ${esc(s.rank)} (구분 없음)</span>`:''}`}
+const rkCompose=(y,g,ys,gs)=>[(y||ys)&&['요신',y&&`${y}위`,ys&&`${ys}단계`].filter(Boolean).join(' '),(g||gs)&&['결계',g&&`${g}위`,gs&&`${gs}단계`].filter(Boolean).join(' ')].filter(Boolean).join(' · ');
+/* 입력칸 4개(순위·단계) 읽기: 잘못된 값이면 null */
+function rkRead(pre){const f=k=>{const el=$('#'+pre+k);const raw=el?el.value.trim():'';const n=rkNum(raw);return {raw,n,bad:!!raw&&!n}};const Y=f('Y'),G=f('G'),YS=f('YS'),GS=f('GS');
+  if(Y.bad||G.bad||YS.bad||GS.bad)return null;return {v:rkCompose(Y.n,G.n,YS.n,GS.n),empty:!Y.raw&&!G.raw&&!YS.raw&&!GS.raw}}
+function rkInputs(pre,s){const P=rkParts(s&&s.rank);const I=(k,v,lb)=>`<input type="text" inputmode="numeric" id="${pre}${k}" data-keep="0" maxlength="3" placeholder="–" value="${v??''}" aria-label="${lb}">`;
+  return `<span class="rk-grp"><label class="rk-f">요신${I('Y',P.y,'요신 순위')}위</label><label class="rk-f rk-st">${I('YS',P.ys,'요신 도전 단계')}단계</label></span><span class="rk-grp"><label class="rk-f">결계${I('G',P.g,'결계 순위')}위</label><label class="rk-f rk-st">${I('GS',P.gs,'결계 도전 단계')}단계</label></span>${P.old!=null?`<span class="hint">예전 기록: ${esc(s.rank)} (구분 없음)</span>`:''}`}
 /* 신기쟁탈전 · 미혹의 정원 등 주력 콘텐츠: 순위 한 칸 ('3위'로 저장) */
-const rkM=k=>!!k&&!rkC(k)&&MAIN.includes(k);
+const rkM=k=>!!k&&rkType(k)==='n';
 const rk1Std=t=>/^\s*\d{1,3}\s*위\s*$/.test(String(t||''));
 function rk1Input(pre,s){const t=String(s&&s.rank||''),m=t.match(/(\d{1,3})\s*위/);return `<label class="rk-f">순위<input type="text" inputmode="numeric" id="${pre}N" data-keep="0" maxlength="3" placeholder="–" value="${m?m[1]:''}">위</label>${t&&!rk1Std(t)?`<span class="hint">지금 기록: ${esc(t)} · 숫자를 저장하면 'N위'로 바뀌어요</span>`:''}`}
 /* 입력칸 값 → 저장할 글자 (잘못된 숫자면 null) */
@@ -2573,14 +2585,14 @@ function renderSheet(members){
       <label class="f">날짜<input type="date" id="eDate" data-keep="0" value="${esc(s.date)}"></label>
       <label class="f">콘텐츠<select id="eContent" data-keep="0">${CONTENTS.filter(x=>x.on||x.k===s.content).map(x=>`<option value="${x.k}"${x.k===s.content?' selected':''}>${esc(x.name)}</option>`).join('')}</select></label>
       <label class="f full">회차 유형<select id="eType" data-keep="0"><option value="0"${s.extra?'':' selected'}>정규 (고정) · 출석률·경고에 들어가요</option><option value="1"${s.extra?' selected':''}>추가 진행 · 불참해도 패널티 없음, 참여하면 포인트</option></select></label>
-      ${rkC(s.content)?`<div class="f full"><span>순위 (숫자만, 아는 쪽만)</span><div class="rk-in2">${rkInputs('eRk',s)}</div></div>`:rkM(s.content)?`<div class="f full"><span>순위 (숫자만)</span><div class="rk-in2">${rk1Input('eRk',s)}</div></div>`:`<label class="f full">순위·결과 (예: 3위, 결계 12단계)<input type="text" id="eRank" data-keep="0" maxlength="30" value="${esc(s.rank||'')}"></label>`}
+      ${rkC(s.content)?`<div class="f full"><span>순위 · 도전 단계 (숫자만, 아는 것만)</span><div class="rk-in2">${rkInputs('eRk',s)}</div></div>`:rkS(s.content)?`<div class="f full"><span>순위 · 도전 단계 (숫자만, 아는 것만)</span><div class="rk-in2">${rkSInput('eRk',s)}</div></div>`:rkM(s.content)?`<div class="f full"><span>순위 (숫자만)</span><div class="rk-in2">${rk1Input('eRk',s)}</div></div>`:`<label class="f full">순위·결과 (예: 3위, 결계 12단계)<input type="text" id="eRank" data-keep="0" maxlength="30" value="${esc(s.rank||'')}"></label>`}
       <label class="f full">메모<textarea id="eNote" data-keep="0" maxlength="500" placeholder="예: 화요일 보강, 22시 집결">${esc(s.note||'')}</textarea></label>
       <div class="row full"><button class="btn primary" data-action="saveEdit" data-sid="${s.id}">저장</button><button class="btn" data-action="cancelEdit">취소</button></div></div>`:'';
   const meta=[s.createdBy?`만든 사람 ${esc(nameOf(s.createdBy))}`:'',s.updatedAt?`마지막 수정 ${s.updatedBy?esc(nameOf(s.updatedBy))+' · ':''}${hm(s.updatedAt)}`:''].filter(Boolean).join(' · ');
   return `<div class="panel">
     <div class="spread"><div class="row"><span class="chip" ${ck(s.content)}>${esc(c?.name||s.content)}</span>${s.extra?'<span class="tag extra">추가 진행</span>':isPO(s)?`<span class="tag extra" title="참여하면 +${pts(s.content)}점 · 출석률·경고에는 안 들어가요">점수만 +${pts(s.content)}</span>`:typeAsk(s.content)?'<span class="tag">정규</span>':''}${s.rank?`<span class="tag rank">${esc(s.rank)}</span>`:''}${canE&&typeAsk(s.content)?(S.confirm==='st:'+s.id?`<button class="btn small primary" data-action="sTypeYes" data-sid="${s.id}">${s.extra?'정규로':'추가 진행으로'} 바꾸기</button><button class="btn small" data-action="cancel">취소</button>`:`<button class="btn small" data-action="sTypeAsk" data-sid="${s.id}" title="이 회차를 ${s.extra?'정규(출석률·경고에 들어감)로':'추가 진행(불참해도 패널티 없음)으로'} 바꿔요">⇄ ${s.extra?'정규로':'추가 진행으로'}</button>`):''}</div>
       <span class="hint num">${s.date.replace(/-/g,'.')} (${DAYS[dow(s.date)]})</span></div>
-    ${!editing&&(s.content===extraCfg().content||rkM(s.content)||s.rank)&&s.date<=gameDay()?`<div class="rk-in"><b>🏆 랭킹 결과</b>${canE?`${rkC(s.content)?rkInputs('rk-'+s.id,s):rkM(s.content)?rk1Input('rk-'+s.id,s):`<input type="text" id="rkIn-${s.id}" data-keep="0" maxlength="30" placeholder="예: 3위" value="${esc(s.rank||'')}">`}<button class="btn small primary" data-action="rkSave" data-sid="${s.id}">${s.rank?'고치기':'저장'}</button>`:`<span>${s.rank?esc(s.rank):'<span class="hint">아직 안 적었어요</span>'}</span>`}<span class="hint">${rkC(s.content)?'아는 쪽만 숫자로 적어도 돼요 · 통계 → 랭크 추이에 그려져요':rkM(s.content)?'숫자만 적으면 돼요 · 통계 → 랭크 추이에 그려져요':'"3위"처럼 적으면 통계 → 랭크 추이에 그려져요'}</span></div>`:''}
+    ${!editing&&(rkType(s.content)||s.rank)&&s.date<=gameDay()?`<div class="rk-in"><b>🏆 랭킹 결과</b>${canE?`${rkC(s.content)?rkInputs('rk-'+s.id,s):rkS(s.content)?rkSInput('rk-'+s.id,s):rkM(s.content)?rk1Input('rk-'+s.id,s):`<input type="text" id="rkIn-${s.id}" data-keep="0" maxlength="30" placeholder="예: 3위" value="${esc(s.rank||'')}">`}<button class="btn small primary" data-action="rkSave" data-sid="${s.id}">${s.rank?'고치기':'저장'}</button>`:`<span>${s.rank?esc(s.rank):'<span class="hint">아직 안 적었어요</span>'}</span>`}<span class="hint">${rkC(s.content)?'아는 것만 숫자로 적어도 돼요 · 순위는 통계 → 랭크 추이에 그려져요':rkM(s.content)?'숫자만 적으면 돼요 · 통계 → 랭크 추이에 그려져요':'"3위"처럼 적으면 통계 → 랭크 추이에 그려져요'}</span></div>`:''}
     ${edit||(s.note?`<div class="notebox">${esc(s.note)}</div>`:'')}
     ${s.date>gameDay()?'<div class="lockbar">아직 진행 전인 회차예요. 미리 사전공지를 체크해 둘 수 있고, 그날이 지나야 통계에 들어가요.</div>':''}
     ${lk?`<div class="lockbar on">${monLabel(s.date.slice(0,7))} 정산이 마감돼서 수정할 수 없어요. admin이 마감을 풀면 고칠 수 있어요.</div>`:''}
@@ -2986,10 +2998,12 @@ function statGone(q){const G=goneMembers();if(!G.length)return '';
   const op=!!S.showGone,nt=rows.filter(r=>!r.m.moved).length,nv=rows.length-nt;
   return `<div class="gone-sec"><button class="btn small" data-action="goneT" aria-expanded="${op}">${op?'▴':'▾'} 떠난 문파원 ${rows.length}명 ${op?'접기':'보기'} <span class="hint">(${[nt?'탈퇴 '+nt:'',nv?'이동 '+nv:''].filter(Boolean).join(' · ')})</span></button>
     ${op?`<p class="hint">지금 탈퇴·이동한 문파원의 이 기간 기록이에요. 문파 평균·순위·분배에는 들어가지 않아요.</p><div class="scroll"><table class="gtab"><thead><tr><th>닉네임</th><th>지금</th><th>출석률</th><th>참여</th><th>사전공지</th><th>불참</th><th>포인트</th></tr></thead><tbody>${rows.map(r=>`<tr class="gone"><td>${avatar(r.m)} ${esc(r.m.name)}</td><td>${goneTag(r.m)}</td><td class="num">${pct(r.rate)}</td><td class="num">${r.O}</td><td class="num">${r.E}</td><td class="num">${r.absent}</td><td class="num">${r.P}</td></tr>`).join('')}</tbody></table></div>`:''}</div>`}
+/* 나눈 뒤 이어 보기: 예전 합친 회차의 요신·결계 순위를 새 요신·결계 콘텐츠 줄에 붙여요 (순위+단계 칸이고 이름에 요신/결계가 들어간 콘텐츠) */
+function rkLinks(){const f=re=>CONTENTS.find(c=>rkS(c.k)&&re.test(c.name+' '+c.short))?.k;return {y:f(/요신/),g:f(/결계/)}}
 function rankChart(rk,numOf){
-  const by={},SN={};const rc=extraCfg().content,rcol=(CMAP[rc]?.color??7);
+  const by={},SN={};const rc=extraCfg().content,rcol=(CMAP[rc]?.color??7);const lk=rkLinks();
   SN[rc+'#y']={name:'요신',c:`var(--k${rcol%8})`};SN[rc+'#g']={name:'결계',c:`var(--k${(rcol+3)%8})`};SN[rc+'#o']={name:'예전 기록',c:'var(--muted)'};
-  for(const s of rk){if(rkC(s.content)){const P=rkParts(s.rank);for(const [t,n] of [['y',P.y],['g',P.g],['o',P.old]])if(n!=null)(by[s.content+'#'+t]??=[]).push({d:s.date,n,x:!!s.extra});continue}
+  for(const s of rk){if(rkC(s.content)){const P=rkParts(s.rank);for(const [t,n] of [['y',P.y],['g',P.g],['o',P.old]])if(n!=null)(by[(t!=='o'&&lk[t])||s.content+'#'+t]??=[]).push({d:s.date,n,x:!!s.extra});continue}
     if(!/위/.test(s.rank))continue;const n=numOf(s.rank);if(n==null)continue;(by[s.content]??=[]).push({d:s.date,n,x:!!s.extra})}
   const sn=k=>SN[k]||{name:CMAP[k]?.name||k,c:`var(--k${(CMAP[k]?.color??7)%8})`};
   const ks=Object.keys(by).filter(k=>by[k].length).sort((a,b)=>a.endsWith('#o')-b.endsWith('#o'));if(!ks.length)return `<div class="panel"><h2>랭크 결과 추이</h2><p class="hint">회차의 🏆 랭킹 결과에 순위를 적으면 여기에 그래프가 그려져요.</p></div>`;
@@ -3017,9 +3031,9 @@ function statTrend(st){
   // 랭킹 결과: 회차에 적은 순위·결과
   const rk=st.scoped.filter(s=>s.rank).slice().sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0);
   const numOf=t=>{const m=String(t).match(/(\d+)\s*위/)||String(t).match(/(\d+)/);return m?+m[1]:null};
-  const last={},chOf=(p,n)=>{const d=p-n;return d>0?`<span class="up">▲${d}</span>`:d<0?`<span class="down">▼${-d}</span>`:'<span class="hint">–</span>'};
+  const LK=rkLinks();const last={},chOf=(p,n)=>{const d=p-n;return d>0?`<span class="up">▲${d}</span>`:d<0?`<span class="down">▼${-d}</span>`:'<span class="hint">–</span>'};
   const rr=rk.map(s=>{let ch='';
-    if(rkC(s.content)){const P=rkParts(s.rank),out=[];for(const [t,lb,n] of [['y','요신',P.y],['g','결계',P.g],['o','',P.old]]){if(n==null)continue;const key=s.content+'#'+t,p=last[key];if(p!=null)out.push((lb?lb+' ':'')+chOf(p,n));last[key]=n}ch=out.join(' · ');return {s,ch}}
+    if(rkC(s.content)){const P=rkParts(s.rank),out=[];for(const [t,lb,n] of [['y','요신',P.y],['g','결계',P.g],['o','',P.old]]){if(n==null)continue;const key=(t!=='o'&&LK[t])||s.content+'#'+t,p=last[key];if(p!=null)out.push((lb?lb+' ':'')+chOf(p,n));last[key]=n}ch=out.join(' · ');return {s,ch}}
     const n=numOf(s.rank),key=s.content,p=last[key];
     if(n!=null&&p!=null&&/위/.test(s.rank))ch=chOf(p,n);
     if(n!=null)last[key]=n;return {s,ch}}).reverse().slice(0,30);
@@ -3255,14 +3269,15 @@ function renderContentEditor(){
       <label class="f">이름<input type="text" id="ct-${i}-name" maxlength="20" value="${esc(c.name)}"></label>
       <label class="f">줄임말 (표 머리)<input type="text" id="ct-${i}-short" maxlength="8" value="${esc(c.short)}"></label>
       <label class="f">시간 · 메모<input type="text" id="ct-${i}-time" maxlength="24" value="${esc(c.time||'')}" placeholder="예: 20:00–21:00"></label>
-      <label class="f">참여 1회당 포인트<input type="number" id="ct-${i}-pts" min="0" max="100" step="1" value="${c.pts??1}"></label></div>
+      <label class="f">참여 1회당 포인트<input type="number" id="ct-${i}-pts" min="0" max="100" step="1" value="${c.pts??1}"></label>
+      <label class="f">🏆 랭킹 결과 칸<select id="ct-${i}-rk">${[['','자동'],['none','없음'],['n','순위'],['s','순위 + 도전 단계'],['yg','요신·결계 두 칸 (합친 회차)']].map(([v,l])=>`<option value="${v}"${(c.rk||'')===v?' selected':''}>${l}</option>`).join('')}</select></label></div>
     <div class="f"><span class="hint">정규 진행 요일</span>${dayBoxes(i,'d',c.days)}</div>
     <div class="ct-opts">
       <label class="chk"><input type="checkbox" id="ct-${i}-main"${c.main?' checked':''}> 메인 콘텐츠</label>
       <label class="chk"><input type="checkbox" id="ct-${i}-weekly"${c.weekly?' checked':''}> 정규 요일 중 주 1회만 진행</label>
       <label class="chk" title="참여하면 포인트만 받고, 출석률·경고에는 안 들어가요 (불참 패널티 없음)"><input type="checkbox" id="ct-${i}-po"${c.po?' checked':''}> 점수만 (출석률 제외)</label></div>
     </div>`).join('');
-  return `<div class="panel"><div class="spread"><h2>콘텐츠 · 포인트</h2><div class="row"><button class="btn small" data-action="ctAdd">콘텐츠 추가</button>${S.cdraft?'<button class="btn small" data-action="ctCancel">취소</button>':''}<button class="btn primary" data-action="ctSave">콘텐츠 저장</button></div></div>
+  return `<div class="panel"><div class="spread"><h2>콘텐츠 · 포인트</h2><div class="row">${list.some(c=>c.on&&(c.rk==='yg'||(!c.rk&&c.k===extraCfg().content)))&&!list.some(c=>c.on&&c.rk==='s'&&/요신|결계/.test(c.name))?'<button class="btn small" data-action="ctSplit" title="요신·결계를 두 콘텐츠로 나눠요. 예전 회차는 그대로 남아요">요신·결계 나누기</button>':''}<button class="btn small" data-action="ctAdd">콘텐츠 추가</button>${S.cdraft?'<button class="btn small" data-action="ctCancel">취소</button>':''}<button class="btn primary" data-action="ctSave">콘텐츠 저장</button></div></div>
     <div class="cfg-stack">
       <div class="ct-grid">
       ${feat('extra')?'':'<div class="ct-card xc-card off"><div class="ct-head"><span class="sw"></span><b>추가 진행</b><span class="tag">꺼짐</span></div><p class="hint">설정 → <b>기능 켜기/끄기</b>에서 꺼져 있어요. 켜면 보너스 포인트와 진행 요일을 정할 수 있어요.</p></div>'}
@@ -3281,7 +3296,7 @@ function readContentForm(){
   return list.map((c,i)=>{const g=id=>document.getElementById(`ct-${i}-${id}`);if(!g('name'))return c;
     const days=[];for(let d=0;d<7;d++){if(g('d'+d)?.checked)days.push(d)}
     const p=Math.round(+g('pts').value);
-    return {...c,name:g('name').value.trim().slice(0,20),short:g('short').value.trim().slice(0,8),time:g('time').value.trim().slice(0,24),pts:p>=0&&p<=100?p:1,days,extraDays:[],main:g('main').checked&&!g('po')?.checked,weekly:g('weekly').checked,po:!!g('po')?.checked,on:g('on').checked}});
+    const o={...c,rk:g('rk')?.value||'',name:g('name').value.trim().slice(0,20),short:g('short').value.trim().slice(0,8),time:g('time').value.trim().slice(0,24),pts:p>=0&&p<=100?p:1,days,extraDays:[],main:g('main').checked&&!g('po')?.checked,weekly:g('weekly').checked,po:!!g('po')?.checked,on:g('on').checked};if(!o.rk)delete o.rk;return o});
 }
 const JCOLS=['members','sessions','warnings','notes','rewards','purchases','locks','notices','nimg','pwh'];
 async function exportJson(){
@@ -4533,9 +4548,8 @@ document.addEventListener('click',e=>{
     if(!ex){const w=sameWeekReg(old.date,old.content,sid);if(w){toast(`그 주에는 ${CMAP[old.content]?.name||''} 정규 회차가 ${mdd(w.date)}에 이미 있어요. 그 회차를 먼저 추가 진행으로 바꿔 주세요`);return}}
     guard(()=>S.db.doc('sessions/'+sid).update({extra:ex,updatedAt:Date.now(),updatedBy:myName()}),ex?'추가 진행으로 바꿨어요':'정규 회차로 바꿨어요').then(ok=>{if(ok)writeLog({type:'edit',sid,before:{date:old.date,content:old.content,extra:!!old.extra},after:{date:old.date,content:old.content,extra:ex},more:[]})});return}
   if(a==='rkSave'){const sid=b.dataset.sid,old=allSessions().find(x=>x.id===sid);if(!old)return;
-    let v;if(rkC(old.content)&&$('#rk-'+sid+'Y')){const yv=$('#rk-'+sid+'Y').value.trim(),gv=$('#rk-'+sid+'G').value.trim(),y=rkNum(yv),g=rkNum(gv);
-      if((yv&&!y)||(gv&&!g)){toast('순위는 1~999 숫자로 적어 주세요');return}
-      v=rkCompose(y,g);if(!v&&rkParts(old.rank).old!=null)v=old.rank||''}else if($('#rk-'+sid+'N')){v=rk1Val($('#rk-'+sid+'N').value,old.rank||'');if(v==null){toast('순위는 1~999 숫자로 적어 주세요');return}}else v=($('#rkIn-'+sid)?.value||'').trim().slice(0,30);if(v===(old.rank||'')){toast('바뀐 내용이 없어요');return}
+    let v;if(rkC(old.content)&&$('#rk-'+sid+'Y')){const r=rkRead('rk-'+sid);if(!r){toast('순위·단계는 1~999 숫자로 적어 주세요');return}
+      v=r.v;if(r.empty&&rkParts(old.rank).old!=null)v=old.rank||''}else if(rkS(old.content)&&$('#rk-'+sid+'S')){v=rkSRead('rk-'+sid);if(v==null){toast('순위·단계는 1~999 숫자로 적어 주세요');return}}else if($('#rk-'+sid+'N')){v=rk1Val($('#rk-'+sid+'N').value,old.rank||'');if(v==null){toast('순위는 1~999 숫자로 적어 주세요');return}}else v=($('#rkIn-'+sid)?.value||'').trim().slice(0,30);if(v===(old.rank||'')){toast('바뀐 내용이 없어요');return}
     if(isLocked(old.date)){toast('마감된 달이라 고칠 수 없어요');return}
     guard(()=>S.db.doc('sessions/'+sid).update({rank:v,updatedAt:Date.now(),updatedBy:myName()}),'랭킹 결과를 저장했어요').then(ok=>{if(ok)writeLog({type:'edit',sid,before:{date:old.date,content:old.content,extra:!!old.extra},after:{date:old.date,content:old.content,extra:!!old.extra},more:['순위·결과']})});return}
   if(a==='joinFix'){S.confirm='joinFix';render();return}
@@ -4587,8 +4601,10 @@ document.addEventListener('click',e=>{
   if(a==='edit'){S.editSid=b.dataset.sid;S.confirm=null;render();return}
   if(a==='cancelEdit'){S.editSid=null;render();return}
   if(a==='saveEdit'){const sid=b.dataset.sid;const date=$('#eDate').value;if(!date){toast('날짜를 골라 주세요');return}
-    const rk1=$('#eRkN')?rk1Val($('#eRkN').value,allSessions().find(x=>x.id===sid)?.rank||''):undefined;if(rk1===null){toast('순위는 1~999 숫자로 적어 주세요');return}
-    const upd={date,content:$('#eContent').value,extra:$('#eType').value==='1',rank:$('#eRkY')?(()=>{const y=rkNum($('#eRkY').value),g=rkNum($('#eRkG').value),v=rkCompose(y,g);return v||(rkParts((allSessions().find(x=>x.id===sid)?.rank||'')).old!=null&&!$('#eRkY').value.trim()&&!$('#eRkG').value.trim()?(allSessions().find(x=>x.id===sid)?.rank||''):'')})():rk1!==undefined?rk1:($('#eRank')?.value||'').trim().slice(0,30),note:$('#eNote').value.trim().slice(0,500),updatedAt:Date.now(),updatedBy:myName()};
+    if($('#eRkY')&&!rkRead('eRk')){toast('순위·단계는 1~999 숫자로 적어 주세요');return}
+    const rkSv=$('#eRkS')?rkSRead('eRk'):undefined;if(rkSv===null){toast('순위·단계는 1~999 숫자로 적어 주세요');return}
+    const rk1=$('#eRkS')?undefined:$('#eRkN')?rk1Val($('#eRkN').value,allSessions().find(x=>x.id===sid)?.rank||''):undefined;if(rk1===null){toast('순위는 1~999 숫자로 적어 주세요');return}
+    const upd={date,content:$('#eContent').value,extra:$('#eType').value==='1',rank:$('#eRkY')?(()=>{const r=rkRead('eRk')||{v:'',empty:false},o=allSessions().find(x=>x.id===sid)?.rank||'';return r.v||(r.empty&&rkParts(o).old!=null?o:'')})():rkSv!==undefined?rkSv:rk1!==undefined?rk1:($('#eRank')?.value||'').trim().slice(0,30),note:$('#eNote').value.trim().slice(0,500),updatedAt:Date.now(),updatedBy:myName()};
     const old=S.sessions.find(x=>x.id===sid);
     if((old&&isLocked(old.date))||isLocked(upd.date)){toast('마감된 달로는 옮길 수 없어요');return}
     if(allSessions().some(x=>x.id!==sid&&x.date===upd.date&&x.content===upd.content&&!!x.extra===!!upd.extra)){toast('같은 날짜·콘텐츠 회차가 이미 있어요');return}
@@ -4798,7 +4814,12 @@ document.addEventListener('click',e=>{
   if(a==='jClear'){S.jimp=null;render();return}
   if(a==='ctAdd'){const list=readContentForm();{const v=Math.round(+$('#ctBonus').value);S.cbonus=v>=0&&v<=100?v:null}S.cextra=readExtraForm();const used=new Set(list.map(c=>c.color));let col=0;while(used.has(col)&&col<7)col++;
     list.push({k:'c'+Date.now().toString(36),name:'',short:'',main:false,days:[],extraDays:[],weekly:false,time:'',color:col,on:true,pts:1});S.cdraft=list;render();return}
-  if(a==='ctCancel'){S.cdraft=null;S.cbonus=null;S.cextra=null;render();return}
+  if(a==='ctSplit'){const list=readContentForm();{const v=Math.round(+$('#ctBonus').value);S.cbonus=v>=0&&v<=100?v:null}S.cextra=readExtraForm();
+    const o=list.find(c=>c.on&&(c.rk==='yg'||(!c.rk&&c.k===extraCfg().content)));if(!o)return;o.on=false;o.rk='yg';
+    const used=new Set(list.map(c=>c.color)),col=()=>{let x=0;while(used.has(x)&&x<7)x++;used.add(x);return x};const ks=new Set([...list.map(c=>c.k),...Object.keys(LEGACY)]),key=b=>{let k=b,i=2;while(ks.has(k))k=b+i++;ks.add(k);return k};
+    const mk=(k,name,short)=>({k:key(k),name,short,main:false,days:[],extraDays:[],weekly:false,time:o.time||'',color:col(),on:true,pts:o.pts??1,rk:'s'});
+    /* yosin·gyeol 키는 아주 예전 기록이 요신·결계(rank)로 읽히는 데 써서 다른 키를 써요 */list.push(mk('ysin','요신 토벌령','요신'),mk('gyel','결계지 방어','결계'));S.cdraft=list;S.cNoExtra=true;render();{/* 화면이 입력값을 유지하므로 직접 맞춰요 */const ix=list.indexOf(o),on=$(`#ct-${ix}-on`),rs=$(`#ct-${ix}-rk`);if(on)on.checked=false;if(rs)rs.value='yg';on?.closest('.ct-card')?.classList.add('off')}toast('요신·결계를 나눴어요. 각각 진행 요일을 고르고 콘텐츠 저장을 눌러 주세요');return}
+  if(a==='ctCancel'){S.cdraft=null;S.cbonus=null;S.cextra=null;S.cNoExtra=false;render();return}
   if(a==='ctSave'){const list=readContentForm();
     for(const c of list){if(!c.name){toast('이름이 빈 콘텐츠가 있어요');S.cdraft=list;render();return}if(!c.short)c.short=c.name.slice(0,4)}
     const shorts=list.map(c=>c.short);if(new Set(shorts).size!==shorts.length){toast('줄임말이 겹치는 콘텐츠가 있어요');S.cdraft=list;render();return}
@@ -4806,7 +4827,7 @@ document.addEventListener('click',e=>{
     const points={...(S.config.points||{})};list.forEach(c=>{points[c.k]=c.pts});{const v=Math.round(+$('#ctBonus').value);points.bonus=v>=0&&v<=100?v:1}
     const contents=list.map(({pts,...c})=>c);const extra=readExtraForm();
     if(!list.some(c=>c.k===extra.content&&c.on))extra.content=(list.find(c=>c.on)||list[0]).k;
-    guard(async()=>{await saveConfig({contents,points,extra});S.cdraft=null;S.cbonus=null;S.cextra=null;render()},'콘텐츠를 저장했어요',{area:'콘텐츠',what:'콘텐츠 · 포인트 저장',detail:list.map(c=>`${c.short} ${c.pts}점${c.on?'':'(숨김)'}`).join(' · ')+` · 추가 ${points.bonus}점`});return}
+    const noX=!!S.cNoExtra;guard(async()=>{await saveConfig({contents,points,extra,...(noX?{features:{...(S.config.features||{}),extra:false}}:{})});S.cdraft=null;S.cbonus=null;S.cextra=null;S.cNoExtra=false;render()},'콘텐츠를 저장했어요',{area:'콘텐츠',what:'콘텐츠 · 포인트 저장',detail:list.map(c=>`${c.short} ${c.pts}점${c.on?'':'(숨김)'}`).join(' · ')+` · 추가 ${points.bonus}점`});return}
   if(a==='hist'){const sid=b.dataset.sid;if(S.hist&&S.hist.sid===sid){S.hist=null;render()}else loadHist(sid);return}
   if(a==='calcDist'){calcDist();return}
   if(a==='tierAdd'){const C=readTierForm();const low=C.tiers.length?Math.min(...C.tiers.map(t=>t.min)):0;C.tiers.push({min:Math.max(0,low-1),pct:30});S.tierDraft=C;render();return}
