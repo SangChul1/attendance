@@ -1426,7 +1426,7 @@ del.nstrike{opacity:.5;text-decoration:line-through;text-decoration-thickness:1.
 /* 요신·결계 순위 칸 */
 .rk-f{display:inline-flex;align-items:center;gap:6px;font-weight:600}
 .rk-in .rk-f input,.rk-in2 .rk-f input{width:64px;text-align:center}
-.rk-in2{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:4px}.rk-grp{display:inline-flex;align-items:center;gap:4px;flex-wrap:nowrap}.rk-st{font-weight:500}.rk-st input{width:56px}
+.tag.mvw{background:transparent;border-style:dashed}.mv-why{gap:10px;flex-wrap:wrap;align-items:center;margin:4px 0 8px}.rk-in2{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:4px}.rk-grp{display:inline-flex;align-items:center;gap:4px;flex-wrap:nowrap}.rk-st{font-weight:500}.rk-st input{width:56px}
 
 /* 탭 글자 가운데 */
 nav.tabs button,.subtabs button,.ntabs button{justify-content:center;text-align:center}
@@ -3135,6 +3135,7 @@ function backupDays(){const lb=S.config.lastBackup;return lb&&lb.at?Math.floor((
 function backupNote(){if(!S.sessions.length)return '';const d=backupDays();if(d!=null&&d<30)return '';
   return `<div class="lockbar"><span>${d==null?'아직 전체 기록을 백업한 적이 없어요':`마지막 백업이 <b>${d}일 전</b>이에요`}. 한 달에 한 번 받아 두면 안전해요.</span><span class="grow"></span><button class="btn small primary" data-action="exportJson">지금 완전 백업 받기</button></div>`}
 const mStatus=m=>m.active===false?(m.moved?'moved':'left'):'active';
+const mPass=(m,F)=>F==='all'||(F==='gwi'?isGwi(m):mStatus(m)===(F||'active'));
 function joinFixList(){const ss=allSessions();const first=ss.reduce((a,s)=>!a||s.date<a?s.date:a,'');
   return S.members.filter(m=>m.active!==false&&!m.joinedAt&&m.createdAt).map(m=>({m,d:kstDay(m.createdAt)})).filter(({m,d})=>first&&d>first&&!ss.some(s=>s.date<d&&validMark(marksOf(s)[m.id]))&&ss.some(s=>s.date<d))}
 function joinFixBar(){if(!can('members')||S.demo)return '';const L=joinFixList();if(!L.length)return '';
@@ -3151,9 +3152,9 @@ function renderNewbAdmin(){const td=trialDays(),L=activeMembers(S.members).map(m
     ${L.length?`<div class="scroll"><table class="nbtab"><thead><tr><th>닉네임</th><th>가입</th><th>상태</th><th>수습 중 출석률</th><th>사전공지</th><th>불참</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`:`<p class="hint" style="padding:10px 2px">지금 수습 중인 신입이 없어요. 문파원 명단에 새로 추가하면 가입일부터 ${td}일 동안 여기에 나와요.</p>`}
     ${notes([`가입일부터 <b>${td}일</b>이 수습 기간이에요. <b>${mdd(trialFrom())}</b> 이후 가입자만 대상이에요. 둘 다 관리 → 설정 · 콘텐츠 → 기본에서 바꿔요`,'출석 체크 명단에 <b>신입</b> 표시가 붙어요. 기간이 끝나면 <b>판정 필요</b>로 바뀌고 이 탭 이름 옆에 숫자가 떠요','<b>정식 전환</b>하면 목록에서 빠져요. <b>7일 연장</b>은 수습 끝날을 7일 늦춰요. <b>추방 검토</b>는 표시만 남기고, 실제 탈퇴는 문파원 명단에서 처리해요','수습 중 출석률은 가입 후 정규 회차만 세요 (추가 진행 제외, 사전공지 한도 안은 빼고 계산)'])}</div>`}
 function renderMemberAdmin(){
-  const q=S.mSearch.trim().toLowerCase();const F=['active','left','moved','all'].includes(S.mFilter)?S.mFilter:'active';
+  const q=S.mSearch.trim().toLowerCase();const F=['active','left','moved','gwi','all'].includes(S.mFilter)?S.mFilter:'active';const fOk=m=>F==='all'||(F==='gwi'?isGwi(m):mStatus(m)===F);
   const cnt={active:0,left:0,moved:0};S.members.forEach(m=>cnt[mStatus(m)]++);
-  const list=[...S.members].sort(memberSort).filter(m=>(F==='all'||mStatus(m)===F)&&nameHit(m,q));
+  const list=[...S.members].sort(memberSort).filter(m=>mPass(m,F)&&nameHit(m,q));
   const sel=list.filter(m=>S.msel.has(m.id)),selA=sel.filter(m=>m.active!==false),selO=sel.filter(m=>m.active===false);
   const allOn=list.length>0&&sel.length===list.length;
   const rows=list.map(m=>{const off=m.active===false,st=mStatus(m),on=S.msel.has(m.id);
@@ -3164,7 +3165,7 @@ function renderMemberAdmin(){
       <select data-action="role" data-mid="${m.id}" aria-label="직위">${[...ROLES,...(m.role&&!ROLES.includes(m.role)?[m.role]:[])].map(r=>`<option value="${esc(r)}"${roleOf(m)===r?' selected':''}>${esc(r)}</option>`).join('')}</select>
       <input type="date" class="mini" data-action="join" data-mid="${m.id}" value="${esc(m.joinedAt||'')}" aria-label="가입일" title="가입일">
       ${S.canWrite&&warnCount(m.id)?`<span class="tag" title="집계 기간 안의 경고">경고 ${warnCount(m.id)}</span>`:''}${lvTag}
-      ${st==='left'?`<span class="tag">탈퇴${m.leftAt?' · '+md(m.leftAt):''}</span>`:st==='moved'?`<span class="tag extra">이동${m.movedTo?' → '+esc(m.movedTo):''}${m.movedAt?' · '+md(m.movedAt):''}</span>`:''}
+      ${st==='left'?`<span class="tag">탈퇴${m.leftAt?' · '+md(m.leftAt):''}</span>`:st==='moved'?`<span class="tag extra">이동${m.movedTo?' → '+esc(m.movedTo):''}${m.movedAt?' · '+md(m.movedAt):''}</span>${mvInfo(m)}`:''}
       <span class="acts"><button class="btn small" data-action="detail" data-mid="${m.id}">상세</button><button class="btn small" data-action="noteFor" data-mid="${m.id}" aria-pressed="${S.noteFor===m.id}">메모</button></span>
       ${S.notes[m.id]?.text&&S.noteFor!==m.id?`<span class="memo">메모: ${esc(S.notes[m.id].text)}</span>`:''}
       ${S.noteFor===m.id?`<div class="inline-form"><label class="f">운영진 메모 (운영진만 보여요)<textarea id="note-${m.id}" maxlength="300" placeholder="예: 평일 야간 근무, 주말만 가능">${esc(S.notes[m.id]?.text||'')}</textarea></label><div class="row"><button class="btn small primary" data-action="saveNote" data-mid="${m.id}">메모 저장</button><button class="btn small" data-action="noteFor" data-mid="${m.id}">닫기</button>${S.notes[m.id]?.at?`<span class="hint">${esc(S.notes[m.id].by||'')} · ${hm(S.notes[m.id].at)}</span>`:''}</div></div>`:''}
@@ -3176,8 +3177,9 @@ function renderMemberAdmin(){
       <div class="row"><button class="btn small primary" data-action="mBulkYes" data-k="leave">선택한 ${selA.length}명에게 휴식 등록</button><button class="btn small" data-action="mBulk" data-k="">취소</button></div></div>`
     :K==='out'&&selA.length?`<div class="confirm">${nm(selA)} · <b>${selA.length}명</b>을 탈퇴 처리할까요? 명단과 통계에서 빠지고 기록은 남아요. <button class="btn small danger" data-action="mBulkYes" data-k="out">탈퇴 처리</button><button class="btn small" data-action="mBulk" data-k="">취소</button></div>`
     :K==='move'&&selA.length?`<div class="inline-form"><span class="sec-title">이동 처리 · ${selA.length}명</span><p class="hint">${nm(selA)}</p>
-      <span class="hint">어디로 옮기나요? 누르면 바로 이동 처리돼요.</span>
-      <div class="mv-btns">${moveTargets().map(t=>{let sub='';if(t.g){const ok=feat('move')&&S.isOwner&&S.peers[t.g]&&S.peers[t.g].owner;sub=ok?'명단에 바로 추가':feat('move')&&S.isOwner&&S.peers[t.g]?'누르면 로그인 후 명단에 추가':'이동 기록만'}
+      <div class="row mv-why"><span class="hint">사유 (선택)</span>${Object.entries(MV_WHY).map(([k,l])=>`<label class="chk"><input type="radio" name="mvWhy" value="${k}"${S.mvWhy===k?' checked':''} data-action="mvWhy"> ${l}</label>`).join('')}<input type="text" id="mvMemo" maxlength="60" placeholder="메모 (선택)" style="flex:1;min-width:140px"></div>
+      <span class="hint">어디로 옮기나요? 누르면 바로 이동 처리돼요. 보낼 때의 전투력과 최근 30일 출석률도 같이 남아요.</span>
+      <div class="mv-btns">${moveTargets().map(t=>{let sub='';if(t.g){const ok=feat('move')&&S.isOwner&&S.peers[t.g]&&S.peers[t.g].owner;sub=ok?'명단에 바로 추가':feat('move')&&S.isOwner&&S.peers[t.g]?'누르면 로그인 후 명단에 추가':'이동 기록만'}else if(t.sub)sub=t.sub
         return `<button class="mv-b${t.g?' g':''}" data-action="mBulkYes" data-k="move" data-to="${esc(t.name)}" data-g="${t.g||''}"><b>${esc(t.name)}</b>${sub?`<small>${sub}</small>`:''}</button>`}).join('')}
         <button class="mv-b etc${S.mvEtc?' on':''}" data-action="mvEtc"><b>기타</b><small>직접 입력</small></button></div>
       ${S.mvEtc?`<div class="row"><input type="text" id="bkMove" maxlength="30" placeholder="예: 묘룡2 학살 문파" style="flex:1;min-width:180px"><button class="btn small primary" data-action="mBulkYes" data-k="move" data-etc="1">이동 처리</button></div>`:''}
@@ -3202,7 +3204,7 @@ function renderMemberAdmin(){
       <p class="hint">이미 있는 닉네임은 건너뛰어요.</p>
       <details><summary class="hint" style="cursor:pointer">명단 도움말</summary>${notes(['<b>가입일</b>: 이름 옆 날짜 칸이에요. 그날 이후 회차만 체크 명단과 출석률에 들어가요','<b>여러 명 처리</b>: 이름 앞 체크칸으로 고르면 명단 위쪽에 <b>휴식 · 탈퇴 · 이동 · 삭제</b> 버튼줄이 떠요. 위의 <b>전체 선택</b>으로 보이는 사람을 모두 고를 수 있어요','<b>휴식</b>: 정한 기간의 회차는 출석률·개근·경고 판정에서 빠져요. 이름 옆 <b>휴식</b> 표시를 누르면 기간을 보고 지울 수 있어요','<b>메모</b>: 운영진만 보는 메모예요','<b>탈퇴 · 이동</b>: 명단과 통계에서 숨기지만 기록은 남아요. 위의 <b>활동 · 탈퇴 · 이동 · 전체</b>로 골라 보고, 복귀도 여기서 해요','<b>삭제</b>: 기록까지 통계에서 빠져요. 잘못 넣은 닉네임에만 쓰세요'])}</details></div>
     <div class="panel"${msA(mc,'list')}><div class="spread"><h2>명단 <span class="hint num">활동 ${cnt.active}명${cnt.left?` · 탈퇴 ${cnt.left}명`:''}${cnt.moved?` · 이동 ${cnt.moved}명`:''}</span></h2>
-      <div class="seg2" role="group" aria-label="명단 보기">${[['active','활동'],['left','탈퇴'],['moved','이동'],['all','전체']].map(([k,l])=>`<button data-action="mFilter" data-k="${k}" aria-pressed="${F===k}">${l} ${k==='all'?S.members.length:cnt[k]}</button>`).join('')}</div></div>
+      <div class="seg2" role="group" aria-label="명단 보기">${[['active','활동'],['left','탈퇴'],['moved','이동'],['gwi','귀곡'],['all','전체']].map(([k,l])=>`<button data-action="mFilter" data-k="${k}" aria-pressed="${F===k}"${k==='gwi'?' title="귀곡 문파로 이동한 사람 (이동에 포함)"':''}>${l} ${k==='all'?S.members.length:k==='gwi'?S.members.filter(isGwi).length:cnt[k]}</button>`).join('')}</div></div>
       ${S.members.length?`<div class="row"><button class="btn small mckall" data-action="mSelAll" aria-pressed="${allOn}"${list.length?'':' disabled'}><span class="cbx${allOn?' on':''}" aria-hidden="true"></span>전체 선택</button><input type="search" id="memSearch" data-keep="0" data-action="mSearch" placeholder="닉네임 검색" value="${esc(S.mSearch)}" aria-label="닉네임 검색" class="grow">${nsortSel('nsortMem')}</div>`:''}
       ${bulk}
       <div class="mlist2" style="--rows:${Math.max(1,Math.ceil(list.length/2))}">${rows||(S.members.length?'<p class="hint">조건에 맞는 문파원이 없어요.</p>':'<div class="empty"><h3>명단이 비어 있어요</h3><p class="hint">위(폰은 추가 탭)에서 닉네임을 추가하면 출석 체크 명단에 바로 나타나요.</p></div>')}</div></div></div>`;
@@ -3358,7 +3360,13 @@ function setupPeers(){
         P.un=fsnap(fcol(P.fs,'admins'),x=>{P.admins=x.docs.map(d=>({id:d.id,...d.data()}));render()},()=>{})}catch(_){P.owner=false}}
       P.known=true;render()})}
 }
-function moveTargets(){const out=Object.keys(GUILDS).filter(k=>k!==GKEY).map(k=>({g:k,name:GUILDS[k].name+' 문파'}));const seen=new Set(out.map(x=>x.name));
+/* 출석부를 쓰지 않는 문파 (이동 기록만) */
+const SUB_GUILDS=[{name:'귀곡 문파',key:'gwi',short:'귀곡'}];
+const isGwi=m=>m&&m.active===false&&m.moved&&/귀곡/.test(String(m.movedTo||''));
+const MV_WHY={pw:'전투력 저조',att:'참여율 저조',both:'전투력·참여율 저조',etc:'기타'};
+function mvInfo(m){const w=m.movedWhy,s=m.movedSnap;const bits=[w&&w.r&&MV_WHY[w.r],w&&w.memo,s&&s.pw&&('당시 '+fmtPowS(s.pw)),s&&s.rate!=null&&('출석 '+pct(s.rate))].filter(Boolean);
+  return bits.length?`<span class="tag mvw" title="이동할 때 기록">${bits.map(esc).join(' · ')}</span>`:''}
+function moveTargets(){const out=Object.keys(GUILDS).filter(k=>k!==GKEY).map(k=>({g:k,name:GUILDS[k].name+' 문파'}));SUB_GUILDS.forEach(s=>out.push({name:s.name,sub:'출석부 없음 · 이동 기록만'}));const seen=new Set(out.map(x=>x.name));
   for(const t of (Array.isArray(S.config.moveTargets)?S.config.moveTargets:[])){const n=String(t||'').trim().slice(0,30);if(n&&!seen.has(n)){seen.add(n);out.push({name:n})}}return out}
 async function peerAddMembers(g,list){const P=S.peers[g];const res={add:0,back:0,skip:0};if(!P||!P.fs)return res;const t=gameDay(),from=GUILD?GUILD.name:'';
   /* 받는 문파의 기본 직위(직위 목록 맨 끝)로 넣어요 — 빈 직위는 화면에서 맨 위 직위(문주)로 보였음 */
@@ -4623,15 +4631,16 @@ document.addEventListener('click',e=>{
     guard(async()=>{if(s){const {id,...d}=s;await writeLog({type:'delete',sid,date:s.date,content:s.content,extra:!!s.extra,data:{date:d.date,content:d.content,extra:!!d.extra,marks:d.marks||{},marksBy:d.marksBy||{},note:d.note||'',rank:d.rank||'',createdAt:d.createdAt||0,createdBy:d.createdBy||''}})}
       await S.db.doc('sessions/'+sid).delete();if(S.openSid===sid)S.openSid=null;if(S.hist&&S.hist.sid===sid)S.hist=null;S.delLogs=null;render()},'회차를 지웠어요');return}
   if(a==='delMember'){const mid=b.dataset.mid;S.confirm=null;guard(()=>S.db.doc('members/'+mid).delete(),'명단에서 지웠어요',{area:'문파원',what:'문파원 삭제',detail:memberName(mid)});return}
+  if(a==='mvWhy'){S.mvWhy=b.value;return}
   if(a==='mFilter'){S.mFilter=b.dataset.k;S.confirm=null;S.msel=new Set();S.mbulk=null;render();return}
   if(a==='mSel'){const id=b.dataset.mid;if(S.msel.has(id))S.msel.delete(id);else S.msel.add(id);if(!S.msel.size)S.mbulk=null;render();return}
-  if(a==='mSelAll'){const q=S.mSearch.trim().toLowerCase(),F=S.mFilter;const vis=S.members.filter(m=>(F==='all'||mStatus(m)===F)&&nameHit(m,q));
+  if(a==='mSelAll'){const q=S.mSearch.trim().toLowerCase(),F=S.mFilter;const vis=S.members.filter(m=>mPass(m,F)&&nameHit(m,q));
     const all=vis.length&&vis.every(m=>S.msel.has(m.id));S.msel=all?new Set():new Set(vis.map(m=>m.id));if(!S.msel.size)S.mbulk=null;render();return}
   if(a==='mSelNone'){S.msel=new Set();S.mbulk=null;render();return}
   if(a==='mBulk'){const k=b.dataset.k||null;S.mbulk=S.mbulk===k?null:k;S.mvEtc=false;render();return}
   if(a==='mvEtc'){S.mvEtc=!S.mvEtc;render();if(S.mvEtc)$('#bkMove')?.focus();return}
   if(a==='mBulkYes'){const k=b.dataset.k,q=S.mSearch.trim().toLowerCase(),F=S.mFilter;
-    const sel=S.members.filter(m=>S.msel.has(m.id)&&(F==='all'||mStatus(m)===F)&&(!q||String(m.name).toLowerCase().includes(q)));
+    const sel=S.members.filter(m=>S.msel.has(m.id)&&mPass(m,F)&&nameHit(m,q));
     const A=sel.filter(m=>m.active!==false),O=sel.filter(m=>m.active===false);
     const names=l=>{const t=l.map(m=>m.name).join(', ');return t.length>300?t.slice(0,300)+'…':t};
     const done=ok=>{if(ok){S.msel=new Set();S.mbulk=null;render()}};
@@ -4644,8 +4653,9 @@ document.addEventListener('click',e=>{
         if(S.mvBusy)return;S.mvBusy=true;ensurePeer(g0).then(ok=>{S.mvBusy=false;if(ok){render();const nb=document.querySelector(`[data-action=mBulkYes][data-k=move][data-g="${g0}"]`);if(nb){nb.dataset.ok='1';nb.click()}else toast('연결됐어요. 이동 버튼을 다시 눌러 주세요')}});return}}
     if(k==='move'){if(!A.length)return;const pmsg=[];const g0=b.dataset.g||'';const peers=g0&&GUILDS[g0]&&feat('move')&&S.isOwner&&S.peers[g0]&&S.peers[g0].owner?[g0]:[];
       const to=(b.dataset.etc?($('#bkMove')?.value||''):(b.dataset.to||'')).trim().slice(0,30);if(b.dataset.etc&&!to){toast('이동한 곳을 적어 주세요');return}S.mvEtc=false;
-      guard(async()=>{for(const m of A)await S.db.doc('members/'+m.id).update({active:false,moved:true,movedTo:to,movedAt:todayStr()});
-        for(const g of peers){const r=await peerAddMembers(g,A);pmsg.push(`${GUILDS[g].name} 명단에 새로 ${r.add}명${r.back?` · 다시 활동 ${r.back}명`:''}${r.skip?` · 이미 있음 ${r.skip}명`:''}`)}},null,{area:'문파원',what:'이동 처리',detail:`${names(A)}${to?' → '+to:''}`}).then(ok=>{if(ok)toast(`${A.length}명을 이동 처리했어요${pmsg.length?' · '+pmsg.join(' · '):''}`);done(ok)});return}
+      const why=document.querySelector('input[name=mvWhy]:checked')?.value||'',memo=($('#mvMemo')?.value||'').trim().slice(0,60);const gd=gameDay(),rs=new Map(rangeStats(addDays(gd,-30),gd).map(x=>[x.m.id,x.rate]));S.mvWhy=null;
+      guard(async()=>{for(const m of A){const snap={pw:powOf(m)||null,rate:rs.get(m.id)??null,d:gd};await S.db.doc('members/'+m.id).update({active:false,moved:true,movedTo:to,movedAt:todayStr(),movedWhy:why||memo?{r:why,memo}:null,movedSnap:snap})}
+        for(const g of peers){const r=await peerAddMembers(g,A);pmsg.push(`${GUILDS[g].name} 명단에 새로 ${r.add}명${r.back?` · 다시 활동 ${r.back}명`:''}${r.skip?` · 이미 있음 ${r.skip}명`:''}`)}},null,{area:'문파원',what:'이동 처리',detail:`${names(A)}${to?' → '+to:''}${why?' · '+MV_WHY[why]:''}${memo?' · '+memo:''}`}).then(ok=>{if(ok)toast(`${A.length}명을 이동 처리했어요${pmsg.length?' · '+pmsg.join(' · '):''}`);done(ok)});return}
     if(k==='padd'){const g=b.dataset.g,M=O.filter(m=>m.moved);if(!M.length||!GUILDS[g]||S.mvBusy)return;S.mvBusy=true;
       ensurePeer(g).then(ok=>{if(!ok){S.mvBusy=false;return}let r;
         guard(async()=>{r=await peerAddMembers(g,M);for(const m of M)if(!m.movedTo)await S.db.doc('members/'+m.id).update({movedTo:GUILDS[g].name+' 문파'})},null,{area:'문파원',what:'다른 문파 명단에 추가',detail:`${GUILDS[g].name} · ${names(M)}`})
